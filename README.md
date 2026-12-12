@@ -60,3 +60,8 @@ Do not commit API keys, credentials, private customer data, or raw production tr
 ## License
 
 No license has been selected yet. Until one is added, normal copyright restrictions apply.
+
+## Project documentation
+
+- [Full product and engineering specification](docs/PROJECT_SPECIFICATION.md)
+- [Codex master implementation prompt](docs/CODEX_MASTER_PROMPT.md)
