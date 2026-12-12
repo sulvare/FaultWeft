@@ -90,3 +90,22 @@ At completion, report:
 - remaining gaps and next smallest milestone.
 
 The full specification is in `docs/PROJECT_SPECIFICATION.md`. It takes precedence over assumptions or generic coding-agent defaults.
+
+
+## Concrete upstream links and third-party code rules
+
+Before proposing a dependency, read `docs/OPEN_SOURCE_AUDIT.md`. It is the curated shortlist with direct GitHub links and inspected license-file links. The current candidates are:
+- AgentReplay — https://github.com/hassanzafarr/AgentReplay (MIT; study replay/regression design; framework-specific).
+- OpenTelemetry Python — https://github.com/open-telemetry/opentelemetry-python (Apache-2.0; optional telemetry interoperability).
+- Langfuse — https://github.com/langfuse/langfuse (MIT only in specified areas; inspect nested/EE license boundaries).
+- Arize Phoenix — https://github.com/Arize-ai/phoenix (Elastic License 2.0; study only pending review).
+- pytest — https://github.com/pytest-dev/pytest (MIT; test framework, not sandbox).
+- Hypothesis — https://github.com/HypothesisWorks/hypothesis (MPL-2.0; property-based testing and shrinking).
+- Official MCP Python SDK — https://github.com/modelcontextprotocol/python-sdk (MIT; preferred separate MCP layer).
+- No secure sandbox candidate has been approved; research independently before untrusted execution.
+
+Do not treat this shortlist as a completed code/security audit or as evidence that any dependency/code has already been incorporated. Re-check exact commit, nested license/notice files, dependencies, CI/tests, and current upstream terms before use.
+
+A repository without a license is not free to copy. If the owner claims individual permission was obtained, verify the actual rightsholder and preserve written evidence specifying the permitted acts (copy, modify, redistribute, commercial use, sublicense if needed). Permission to use or modify does not itself transfer copyright ownership. If permission scope is unclear, stop and request clarification.
+
+You may deeply adapt, refactor, and combine third-party components only in compliance with the applicable license or written permission. Never hide provenance, remove copyright/license notices, or claim third-party code as wholly original. Record source URL, exact commit/version, license/permission evidence, files used, local modifications, and rationale in `docs/THIRD_PARTY_COMPONENTS.md`; preserve required notices in distributions. Keep research-only candidates out of the provenance ledger until actually incorporated.
