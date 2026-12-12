@@ -481,3 +481,28 @@ Do not start by implementing every roadmap item. First:
 7. report exact files changed, commands run, test results, and remaining limitations.
 
 Do not make the repository public, publish packages, register domains, deploy hosted services, change repository visibility, or send trace data externally without explicit authorization.
+
+
+## 16. Concrete component shortlist and provenance rules
+
+Use `docs/OPEN_SOURCE_AUDIT.md` as the current curated research shortlist. It contains direct upstream GitHub links, inspected license-file links, initial fit assessments, and decisions. Use `docs/THIRD_PARTY_COMPONENTS.md` as the ledger for code/dependencies actually incorporated.
+
+Current candidates to evaluate:
+- AgentReplay — https://github.com/hassanzafarr/AgentReplay — MIT; study deterministic record/replay and regression workflow; framework-specific, do not couple Core to LangGraph.
+- OpenTelemetry Python — https://github.com/open-telemetry/opentelemetry-python — Apache-2.0; optional trace interoperability target.
+- Langfuse — https://github.com/langfuse/langfuse — MIT in specified non-EE areas; inspect nested/EE licensing before touching files.
+- Arize Phoenix — https://github.com/Arize-ai/phoenix — Elastic License 2.0; study only pending a specific legal/business review.
+- pytest — https://github.com/pytest-dev/pytest — MIT; use as a Python test framework, not as a sandbox.
+- Hypothesis — https://github.com/HypothesisWorks/hypothesis — MPL-2.0; evaluate for property-based invariants and shrinking failing trace examples.
+- Official MCP Python SDK — https://github.com/modelcontextprotocol/python-sdk — MIT; preferred starting point for the separate MCP integration layer.
+- No sandbox project is approved yet. Do not treat subprocesses, pytest, or an ordinary Docker invocation as a complete security boundary.
+
+The shortlist is research, not a claim that code has already been copied, dependencies installed, or a full security audit completed. Re-check exact upstream commits, nested notices, dependencies, and current license terms immediately before use.
+
+### Third-party code and individual permissions
+
+A project with no license is not automatically public domain and is not approved for copying. If a rightsholder gives individual permission, verify the person's authority and record the written grant and exact scope: copying, modification, redistribution, commercial use, and sublicensing if needed. Permission to use/modify does not automatically transfer copyright ownership.
+
+Never remove or obscure upstream copyright/license notices, conceal provenance, or represent third-party code as wholly authored by FaultWeft. Deep adaptation, refactoring, and combining components are allowed only within the applicable license/permission terms. Preserve required notices and record source URL, exact commit/version, license or permission evidence, files used, modifications, and integration rationale in `docs/THIRD_PARTY_COMPONENTS.md`. Add distributed notices where required.
+
+No component should be added merely because it appears in the shortlist. The implementing AI must make and test a concrete integration decision.
