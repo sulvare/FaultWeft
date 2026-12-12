@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "faultweft"
+version = "0.1.0"
+description = "A local-first toolkit for debugging AI-agent traces and preventing recurring failures."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary - no license selected yet" }
+authors = [{ name = "FaultWeft contributors" }]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
