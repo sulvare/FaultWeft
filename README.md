@@ -65,3 +65,5 @@ No license has been selected yet. Until one is added, normal copyright restricti
 
 - [Full product and engineering specification](docs/PROJECT_SPECIFICATION.md)
 - [Codex master implementation prompt](docs/CODEX_MASTER_PROMPT.md)
+- [Open-source component research and GitHub links](docs/OPEN_SOURCE_AUDIT.md)
+- [Third-party code and license provenance ledger](docs/THIRD_PARTY_COMPONENTS.md)
