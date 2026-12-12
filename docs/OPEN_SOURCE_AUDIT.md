@@ -128,3 +128,70 @@ This document is a shortlist, not a claim that every repository has passed a ful
 8. document why the dependency is worth its maintenance cost.
 
 For any project with no license or unclear ownership, do not copy code until a written permission from the actual rightsholder clearly covers the intended acts (copying, modification, redistribution, commercial use, sublicensing if needed) and any conditions are recorded.
+
+
+## 6. Lesser-known / emerging projects — targeted discovery
+
+These smaller or less-established repositories were found in a separate discovery pass. They are intentionally listed separately from mature infrastructure. A low star count is not evidence of quality; treat these as research leads and inspect code, tests, release history, security posture, and exact upstream commit before adopting anything.
+
+### A. AgentCI — replay-first regression testing
+- Repository: https://github.com/Jasvina/agentci
+- License: MIT; `LICENSE` and `pyproject.toml` inspected on 2026-12-13.
+- Useful ideas: portable agent episode schema, frozen tool-output replay, baseline-vs-candidate comparisons, CI-oriented regression checks.
+- FaultWeft fit: directly overlaps the regression-test workflow; compare its episode schema and replay contract against our own before deciding whether to reuse concepts or integrate.
+- Risks/limits: alpha-stage project; do not assume production hardening or broad framework compatibility.
+- Decision: **HIGH-PRIORITY STUDY; possible selective adaptation** after tests/source review.
+
+### B. tracedrift — lightweight divergence diagnosis
+- Repository: https://github.com/StackcampAI/tracedrift
+- License: MIT; `LICENSE` and `pyproject.toml` inspected on 2026-12-13.
+- Useful ideas: decorator-based tracing, SQLite trace store, divergence diagnosis, swapping one step's output for counterfactual replay.
+- FaultWeft fit: potentially useful reference for a compact local trace store and diagnosis workflow.
+- Risks/limits: alpha (0.1.0); Python >=3.9; verify whether divergence scoring is robust and how it handles stochasticity, sensitive payloads, and trace schema evolution.
+- Decision: **STUDY; possible component candidate** after test and source audit.
+
+### C. recut-ai — regression and counterfactual replay
+- Repository: https://github.com/ksek87/recut-ai
+- License: MIT; `LICENSE` and `pyproject.toml` inspected on 2026-12-13.
+- Useful ideas: local trace/replay, counterfactual step changes, CI regression testing, CLI-first workflow.
+- FaultWeft fit: close product-domain match; compare its replay/test abstractions and instrumentation surface with AgentReplay and AgentCI.
+- Risks/limits: alpha; dependencies include Pydantic, Typer, SQLModel, Rich, dotenv, and HTTPX, so dependency footprint and network behavior need review.
+- Decision: **HIGH-PRIORITY STUDY; do not import the whole package without dependency and architecture review.**
+
+### D. agentvcr — local time-travel debugging
+- Repository: https://github.com/Amspt666/agentvcr
+- License: MIT; `LICENSE` and `pyproject.toml` inspected on 2026-12-13.
+- Useful ideas: local recording, replay, fork, diff, and exporting regression tests.
+- FaultWeft fit: useful comparison for local-first UX and trace branching.
+- Risks/limits: alpha; includes direct provider and web-server dependencies; validate whether its claimed no-network/local-first paths are genuinely isolated and optional.
+- Decision: **STUDY; compare focused modules only.**
+
+### E. Agent Reliability Lab — broad lightweight evaluation toolkit
+- Repository: https://github.com/lpy235/agent-reliability-lab
+- License: **not verified in this pass**; do not copy code until the actual license or written rightsholder permission is confirmed.
+- Useful ideas: JSONL regression cases, SQLite run storage, replay with fixed context, run diffs, PII redaction, dry-run tool policies, evaluation reports.
+- FaultWeft fit: useful reference for how trace, eval, redaction, and reports can work together.
+- Risks/limits: overlapping product scope; license and full source/test quality remain unverified.
+- Decision: **STUDY ONLY until license and ownership are confirmed.**
+
+### F. Other discovery leads — not yet audited
+
+- Retrace: https://github.com/arnpal961/retrace — record/replay and causal diff; pre-alpha, inspect scope and license before any use.
+- FlightBox: https://github.com/he-yufeng/FlightBox — local-first flight recorder, replay and pytest export; inspect license/source before use.
+- Replay Agent Recorder: https://github.com/Futuresis/replay-agent-recorder — record/replay/fork workflow; inspect license/source before use.
+- AgentLens: https://github.com/BugsBunnyWanders/agentlens — local-first fork/replay debugger; inspect license/source before use.
+- Autonoma tool-calling harness: https://github.com/Autonoma-Tools/testing-ai-agent-tool-calls — framework-neutral tool-call test patterns; inspect license/source before use.
+- Reprise: https://github.com/itsshreyasbhardwaj-design/reprise — MCP-native local replay concept; small early-stage repository, inspect carefully.
+- Regista: https://github.com/mohakwagh/regista — Python agent harness with structured traces/replay; compare architecture and dependency weight.
+
+Do not treat the discovery leads as approved components. A project may be valuable to study even when it is not suitable to copy or depend on.
+
+## 7. Updated research priority
+
+For the next audit pass, compare these small projects side by side rather than adding all of them:
+1. **AgentCI vs recut-ai vs AgentReplay** for replay and regression-test semantics.
+2. **tracedrift vs Agent Reliability Lab** for divergence diagnosis and local trace storage.
+3. **agentvcr vs FlightBox vs Replay Agent Recorder** for local-first replay/fork/diff UX.
+4. **Regista** for whether a full agent harness offers any reusable boundary without forcing FaultWeft to become an agent framework.
+
+Select at most one or two focused components per subsystem. Prefer implementing a clean FaultWeft adapter over importing a competing product's whole architecture.
