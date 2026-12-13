@@ -46,6 +46,82 @@ The cross-cutting features are:
 ## Open-source candidate audit
 Research candidate components for Core, Analyzer, Test Generator, Test Runner, and MCP integration. Maximum five candidates per category; fewer or none is acceptable. For every candidate include a direct GitHub link and verify the actual license, maintenance, tests/CI, supported runtimes, dependencies, security posture, architecture fit, limitations, and integration cost. Inspect source code. Star count is not a quality signal. Do not adopt dependencies or copy code until the audit and license review are complete. Record findings in `docs/OPEN_SOURCE_AUDIT.md`, with date and evidence links. Never invent audit results.
 
+### Required source repositories to investigate
+These are concrete starting points, not pre-approved dependencies. Codex must inspect them and may discover better, smaller, less popular repositories. Do not force adoption merely because a repository appears here.
+
+**1. AgentFailure Core — trace capture, event schemas, normalization, replay, failure localization**
+- AgentReplay (Python replay/regression candidate): https://github.com/hassanzafarr/AgentReplay
+- Agent Replay (Rust/TypeScript desktop observability alternative): https://github.com/agentreplay/agentreplay
+- AgentReliabilityKit: https://github.com/Jasvina/AgentReliabilityKit
+- AgentCI: https://github.com/Jasvina/agentci
+- OpenTelemetry Python: https://github.com/open-telemetry/opentelemetry-python
+- OpenInference: https://github.com/Arize-ai/openinference
+- tracedrift: https://github.com/StackcampAI/tracedrift
+- Agent Reliability Lab: https://github.com/lpy235/agent-reliability-lab
+- Agent VCR: https://github.com/Amspt666/agentvcr
+- FlightBox: https://github.com/he-yufeng/FlightBox
+- Replay Agent Recorder: https://github.com/Futuresis/replay-agent-recorder
+
+**2. AI Analyzer — failure diagnosis, trace comparison, root-cause evidence, agent evaluation**
+- tracedrift: https://github.com/StackcampAI/tracedrift
+- Agent Reliability Lab: https://github.com/lpy235/agent-reliability-lab
+- DeepEval: https://github.com/confident-ai/deepeval
+- Arize Phoenix: https://github.com/Arize-ai/phoenix
+- Langfuse: https://github.com/langfuse/langfuse
+- recut-ai: https://github.com/ksek87/recut-ai
+
+**3. Test Generator — trace-to-test conversion, replay fixtures, regression cases, property-based variations**
+- AgentCI: https://github.com/Jasvina/agentci
+- AgentReliabilityKit: https://github.com/Jasvina/AgentReliabilityKit
+- recut-ai: https://github.com/ksek87/recut-ai
+- AgentReplay (Python): https://github.com/hassanzafarr/AgentReplay
+- stepfork: https://github.com/utsab345/stepfork
+- OpenAI Evals: https://github.com/openai/evals
+- Hypothesis: https://github.com/HypothesisWorks/hypothesis
+
+**4. Test Runner — deterministic replay, test execution, result comparison, isolation**
+- pytest: https://github.com/pytest-dev/pytest
+- Hypothesis: https://github.com/HypothesisWorks/hypothesis
+- agentvcr: https://github.com/Amspt666/agentvcr
+- stepfork: https://github.com/utsab345/stepfork
+- recut-ai: https://github.com/ksek87/recut-ai
+- Investigate secure execution/isolation separately. pytest, subprocess, virtual environments, and ordinary Docker usage must not be described as a secure sandbox without a threat-model-backed assessment.
+
+**5. MCP integration — server SDK and supported client integration**
+- Official MCP Python SDK: https://github.com/modelcontextprotocol/python-sdk
+- Also inspect the current official MCP specification and current official ChatGPT developer documentation before claiming a particular transport, hosting, authentication, or connection flow is supported.
+
+**Additional emerging/small-repository leads — research only until verified**
+- Retrace: https://github.com/arnpal961/retrace
+- AgentLens: https://github.com/BugsBunnyWanders/agentlens
+- Autonoma tool-calling harness: https://github.com/Autonoma-Tools/testing-ai-agent-tool-calls
+- Reprise: https://github.com/itsshreyasbhardwaj-design/reprise
+- Regista: https://github.com/mohakwagh/regista
+- Agent Reliability Lab: https://github.com/lpy235/agent-reliability-lab
+- Halleylabs AgentReplay: https://github.com/halleylabs/agentreplay
+- mttetc AgentReplay: https://github.com/mttetc/AgentReplay
+
+Do not assume similarly named repositories are related. Verify repository owner, canonical URL, package metadata, and upstream project links. In particular, investigate metadata/ownership inconsistencies before relying on a project.
+
+### Mandatory Codex source map deliverable
+Create and maintain `docs/CODEX_SOURCE_MAP.md`. This is a practical implementation map for Codex, not merely a bibliography. For every component approved for reuse, record:
+1. Exact canonical GitHub repository URL and owner.
+2. Exact commit SHA or immutable release/tag inspected; do not rely on a moving `main` branch.
+3. Exact license identifier and direct path/link to the applicable LICENSE, NOTICE, and any nested license files.
+4. Exact source file paths and relevant classes/functions/modules to reuse; include line ranges where stable and useful.
+5. The specific FaultWeft subsystem and target file/module where the component would be integrated.
+6. Reuse mode: copy/adapt, dependency, optional adapter, or inspiration-only. Explain why.
+7. Required dependencies and their licenses, including transitive/security concerns where material.
+8. Required modifications, compatibility constraints, and expected maintenance burden.
+9. Tests to run after integration and any upstream tests actually executed (with exact commands/results).
+10. Attribution, copyright notices, and distribution obligations to preserve.
+
+Use explicit statuses: `UNREVIEWED`, `RESEARCH ONLY`, `APPROVED FOR ADAPTATION`, `DEPENDENCY APPROVED`, `REJECTED`, or `INTEGRATED`. Only mark a component approved after source, license, and security review. A link in this prompt is not approval.
+
+For each category, compare candidates and choose the smallest number of focused components that provide a real advantage. It is acceptable to choose zero. Prefer extracting a narrow, well-tested module over importing an entire competing product. Do not duplicate functionality FaultWeft already implements well.
+
+Codex must not invent file paths, functions, line numbers, commit hashes, licenses, test coverage, or security properties. If source inspection cannot establish a fact, mark it unknown and state what remains to be checked. Never claim a test suite passed unless it was actually run.
+
 ## Engineering discipline
 - Use Python 3.11+ unless repository constraints require otherwise.
 - Prefer the standard library until a dependency has a clear benefit.
@@ -90,7 +166,6 @@ At completion, report:
 - remaining gaps and next smallest milestone.
 
 The full specification is in `docs/PROJECT_SPECIFICATION.md`. It takes precedence over assumptions or generic coding-agent defaults.
-
 
 ## Concrete upstream links and third-party code rules
 
