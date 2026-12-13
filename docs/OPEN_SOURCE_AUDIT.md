@@ -195,3 +195,13 @@ For the next audit pass, compare these small projects side by side rather than a
 4. **Regista** for whether a full agent harness offers any reusable boundary without forcing FaultWeft to become an agent framework.
 
 Select at most one or two focused components per subsystem. Prefer implementing a clean FaultWeft adapter over importing a competing product's whole architecture.
+
+## 8. New low-star, unlicensed discovery candidates (checked 2026-12-13)
+
+These repositories are added because their problem areas overlap with FaultWeft and their GitHub star counts are currently small. Counts are a dated snapshot, not a quality score. The GitHub API reported no license metadata, and their root directories had no top-level `LICENSE` file at the time of checking. This does not prove every file is unlicensed, so re-check nested files and repository history.
+
+- [sehajmakkar/agent-labs](https://github.com/sehajmakkar/agent-labs) — execution-tree tracing, deterministic replay, failure localization, trajectory diff, and regression checks; 0 stars; no top-level `LICENSE` and GitHub license metadata is empty as checked on 2026-12-13. **RESEARCH ONLY; no copying, adaptation, or dependency use without written permission or a license.**
+- [bireshpatel/agent-assert](https://github.com/bireshpatel/agent-assert) — trace-backed assertions for tool choice/order, boundaries, and output rules; 3 stars; no top-level `LICENSE` and GitHub license metadata is empty as checked on 2026-12-13. README describes it as a sample/reference project. **RESEARCH ONLY; no copying, adaptation, or dependency use without written permission or a license.**
+- [nderman/agent-harness](https://github.com/nderman/agent-harness) — cassette replay, trajectory checks, guardrails, and baseline regression tests; 3 stars; no top-level `LICENSE` and GitHub license metadata is empty as checked on 2026-12-13. **RESEARCH ONLY; no copying, adaptation, or dependency use without written permission or a license.**
+
+A missing license does not grant permission to copy, adapt, redistribute, or depend on the code. Read and compare for research only; request written permission or wait for an explicit license before considering reuse. Do not put these projects in the third-party component ledger unless reuse is later authorized and reviewed.
