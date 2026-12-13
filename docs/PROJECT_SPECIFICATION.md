@@ -497,6 +497,14 @@ Current candidates to evaluate:
 - Official MCP Python SDK — https://github.com/modelcontextprotocol/python-sdk — MIT; preferred starting point for the separate MCP integration layer.
 - No sandbox project is approved yet. Do not treat subprocesses, pytest, or an ordinary Docker invocation as a complete security boundary.
 
+
+Exploratory leads added 2026-12-13 (not approved components; keep within the per-module research limit):
+- sehajmakkar/agent-labs — https://github.com/sehajmakkar/agent-labs — 0 stars; no top-level LICENSE or GitHub license metadata found. Study trace/replay/failure-localization ideas only.
+- bireshpatel/agent-assert — https://github.com/bireshpatel/agent-assert — 3 stars; no top-level LICENSE or GitHub license metadata found. README calls it a sample/reference project; study test-assertion patterns only.
+- nderman/agent-harness — https://github.com/nderman/agent-harness — 3 stars; no top-level LICENSE or GitHub license metadata found. Study cassette replay, trajectory checks, and guardrail tests only.
+
+These star counts are a snapshot from 2026-12-13. Missing license metadata and a missing root LICENSE file mean reuse is not authorized. Do not copy, adapt, redistribute, install, or record them as incorporated dependencies without an explicit license or verified written permission. See docs/OPEN_SOURCE_AUDIT.md for the fuller notes.
+
 The shortlist is research, not a claim that code has already been copied, dependencies installed, or a full security audit completed. Re-check exact upstream commits, nested notices, dependencies, and current license terms immediately before use.
 
 ### Third-party code and individual permissions
