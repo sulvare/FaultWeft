@@ -100,6 +100,9 @@ These are concrete starting points, not pre-approved dependencies. Codex must in
 - Agent Reliability Lab: https://github.com/lpy235/agent-reliability-lab
 - Halleylabs AgentReplay: https://github.com/halleylabs/agentreplay
 - mttetc AgentReplay: https://github.com/mttetc/AgentReplay
+- Agent Reliability Lab (sehajmakkar): https://github.com/sehajmakkar/agent-labs — 0 stars; no top-level LICENSE or GitHub license metadata found on 2026-12-13; research only.
+- AgentAssert: https://github.com/bireshpatel/agent-assert — 3 stars; no top-level LICENSE or GitHub license metadata found on 2026-12-13; reference-project patterns only.
+- agent-harness: https://github.com/nderman/agent-harness — 3 stars; no top-level LICENSE or GitHub license metadata found on 2026-12-13; research only.
 
 Do not assume similarly named repositories are related. Verify repository owner, canonical URL, package metadata, and upstream project links. In particular, investigate metadata/ownership inconsistencies before relying on a project.
 
