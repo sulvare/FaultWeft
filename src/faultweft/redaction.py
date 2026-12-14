@@ -142,12 +142,9 @@ def _redact_structural_identifiers(
     if "trace_id" in data:
         data["trace_id"] = safe_trace_id
 
-    safe_event_ids = {
-        event["event_id"]: (
-            f"{replacement}:event:{event['step_index']}"
-        )
-        for event in data["events"]
-    }
+    safe_event_ids: dict[str, str] = {}
+    for event in data["events"]:
+        safe_event_ids[event["event_id"]] = f"{replacement}:event:{event['step_index']}"
 
     correlation_ids: dict[str, str] = {}
     for event in data["events"]:

@@ -101,10 +101,8 @@ def write_trace_file(
 
 def _raise_atomic_write_error(exc: AtomicWriteError) -> NoReturn:
     if exc.cleanup_failed and exc.published:
-        raise TraceFileError(
-            "trace was written, but temporary cleanup failed; "
-            "a hidden temporary file may remain"
-        ) from None
+        message = "trace was written, but temporary cleanup failed; a temp file may remain"
+        raise TraceFileError(message) from None
     if exc.cleanup_failed:
         reason = "output file already exists" if exc.already_exists else "cannot write trace file"
         raise TraceFileError(

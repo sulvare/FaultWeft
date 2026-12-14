@@ -220,15 +220,15 @@ def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
                 continue
             if version != SCHEMA_VERSION:
                 supported = _supported_schema_versions_text()
+                version_error = (
+                    f"unsupported schema_version {version}; supported versions are {supported}"
+                )
                 raise _error(
                     line_number,
                     line_start,
                     code="unsupported_schema_version",
                     field="schema_version",
-                    message=(
-                        f"unsupported schema_version {version}; supported versions are "
-                        f"{supported}"
-                    ),
+                    message=version_error,
                 )
             try:
                 first_record = _expect_optional_fields(
