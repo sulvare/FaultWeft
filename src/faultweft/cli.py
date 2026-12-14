@@ -298,8 +298,12 @@ def _inspect_text(summary: dict[str, Any]) -> str:
         correlation = (
             f" correlation={event['correlation_id']}" if event["correlation_id"] is not None else ""
         )
-        parent = f" parent={event['parent_event_id']}" if event["parent_event_id"] is not None else ""
-        duration = f" duration_ms={event['duration_ms']}" if event["duration_ms"] is not None else ""
+        parent = (
+            f" parent={event['parent_event_id']}" if event["parent_event_id"] is not None else ""
+        )
+        duration = (
+            f" duration_ms={event['duration_ms']}" if event["duration_ms"] is not None else ""
+        )
         lines.append(
             f"  {event['event_index']} step={event['step_index']} "
             f"event={event['event_id']} {event['kind']} @ {event['timestamp']}"
