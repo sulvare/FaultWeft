@@ -185,7 +185,6 @@ def trace_from_dict(data: object) -> Trace:
     previous_step = -1
     event_ids: set[str] = set()
     for index, raw_event in enumerate(raw_events):
-        path = f"events[{index}]"
         event, previous_step = _parse_event(
             raw_event,
             version=version,

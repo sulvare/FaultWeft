@@ -22,13 +22,11 @@ from faultweft.redaction import (
 )
 from faultweft.serialization import (
     SCHEMA_VERSION,
-    LEGACY_EVENT_KINDS,
     LEGACY_SCHEMA_VERSIONS,
     _EVENT_FIELDS,
     _EVENT_FIELDS_V1,
     _EVENT_FIELDS_V1_0_OPTIONAL,
     _EVENT_FIELDS_V1_0_REQUIRED,
-    SUPPORTED_SCHEMA_VERSIONS,
     TraceFormatError,
     _decode_json,
     _expect_fields,
