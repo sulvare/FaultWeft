@@ -132,11 +132,7 @@ def _emit_trace_error(exc: TraceFileError | TraceFormatError, output_format: str
             "SCHEMA.UNSUPPORTED",
             "JSONL.UNSUPPORTED_SCHEMA_VERSION",
         }
-        exit_code = (
-            EXIT_UNSUPPORTED_SCHEMA
-            if unsupported_schema
-            else EXIT_VALIDATION_ERROR
-        )
+        exit_code = EXIT_UNSUPPORTED_SCHEMA if unsupported_schema else EXIT_VALIDATION_ERROR
         if unsupported_schema:
             message = "Unsupported trace schema version"
         elif code.startswith("JSONL."):
@@ -229,10 +225,7 @@ def _source_event_lines(trace_file: str, trace: Trace) -> dict[int, int]:
         return {}
     legacy_header = isinstance(first_record, dict) and first_record.get("record_type") == "trace"
     first_event_line = 2 if legacy_header else 1
-    return {
-        event.step_index: first_event_line + index
-        for index, event in enumerate(trace.events)
-    }
+    return {event.step_index: first_event_line + index for index, event in enumerate(trace.events)}
 
 
 def _finding_data(
@@ -303,20 +296,10 @@ def _inspect_text(summary: dict[str, Any]) -> str:
     )
     for event in summary["events"]:
         correlation = (
-            f" correlation={event['correlation_id']}"
-            if event["correlation_id"] is not None
-            else ""
+            f" correlation={event['correlation_id']}" if event["correlation_id"] is not None else ""
         )
-        parent = (
-            f" parent={event['parent_event_id']}"
-            if event["parent_event_id"] is not None
-            else ""
-        )
-        duration = (
-            f" duration_ms={event['duration_ms']}"
-            if event["duration_ms"] is not None
-            else ""
-        )
+        parent = f" parent={event['parent_event_id']}" if event["parent_event_id"] is not None else ""
+        duration = f" duration_ms={event['duration_ms']}" if event["duration_ms"] is not None else ""
         lines.append(
             f"  {event['event_index']} step={event['step_index']} "
             f"event={event['event_id']} {event['kind']} @ {event['timestamp']}"
@@ -341,10 +324,13 @@ def _report_text_header(report: dict[str, Any]) -> str:
 
 
 def _report_finding_text(finding: dict[str, Any]) -> str:
-    evidence_paths = ", ".join(
-        f"{item['path']} (line {item['line']})" if item["line"] is not None else item["path"]
-        for item in finding["evidence"]
-    ) or "none"
+    evidence_paths = (
+        ", ".join(
+            f"{item['path']} (line {item['line']})" if item["line"] is not None else item["path"]
+            for item in finding["evidence"]
+        )
+        or "none"
+    )
     return (
         f"\n\n[{finding['severity']}] {finding['message']} ({finding['finding_id']})"
         f"\n  category: {finding['category']}"
@@ -584,9 +570,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         unit = "event" if count == 1 else "events"
         if args.output_format == "json":
             print(
-                _json_text(
-                    {"valid": True, "schema_version": SCHEMA_VERSION, "event_count": count}
-                ),
+                _json_text({"valid": True, "schema_version": SCHEMA_VERSION, "event_count": count}),
                 end="",
             )
         else:

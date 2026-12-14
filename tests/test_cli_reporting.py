@@ -117,9 +117,7 @@ class CliReportingTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
         issue = json.loads(stderr)
-        self.assertEqual(
-            set(issue), {"code", "path", "line", "severity", "message"}
-        )
+        self.assertEqual(set(issue), {"code", "path", "line", "severity", "message"})
         self.assertEqual(issue["code"], "JSON.INVALID")
         self.assertEqual(issue["path"], "$")
         self.assertEqual(issue["line"], 2)
