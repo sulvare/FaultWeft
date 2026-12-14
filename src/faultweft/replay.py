@@ -8,6 +8,12 @@ import json
 from threading import Lock
 from typing import Any
 
+from faultweft.redaction import (
+    RedactionPolicy,
+    _redact_payload,
+    _redacted_event_identifiers,
+    _resolve_policy,
+)
 from faultweft.models import (
     AgentEvent,
     EventKind,
@@ -15,7 +21,11 @@ from faultweft.models import (
     _PayloadValidationError,
     _copy_json_payload,
 )
-from faultweft.serialization import TraceFormatError, trace_from_dict, trace_to_dict
+from faultweft.serialization import (
+    TraceFormatError,
+    _trace_to_dict_unredacted,
+    trace_from_dict,
+)
 
 
 class ReplayError(ValueError):
@@ -24,7 +34,7 @@ class ReplayError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ReplayResult:
-    """A detached recorded result returned for one matched tool call."""
+    """A detached, redacted result returned for one matched tool call."""
 
     tool_name: str
     call_event_id: str
@@ -59,15 +69,32 @@ class TraceReplay:
         "_first_finish_step",
         "_cursor",
         "_lock",
+        "_policy",
+        "_safe_event_ids",
+        "_safe_correlation_ids",
     )
 
-    def __init__(self, trace: Trace) -> None:
+    def __init__(
+        self,
+        trace: Trace,
+        *,
+        policy: RedactionPolicy | None = None,
+    ) -> None:
         if not isinstance(trace, Trace):
             raise ReplayError("trace must be a Trace instance")
+        self._policy = _resolve_policy(policy)
         try:
-            self._trace = trace_from_dict(trace_to_dict(trace))
+            self._trace = trace_from_dict(_trace_to_dict_unredacted(trace))
         except TraceFormatError as exc:
             raise ReplayError("trace is not valid for replay") from exc
+
+        (
+            self._safe_event_ids,
+            self._safe_correlation_ids,
+        ) = _redacted_event_identifiers(
+            self._trace,
+            replacement=self._policy.replacement,
+        )
 
         tool_calls = tuple(
             event for event in self._trace.events if event.kind == EventKind.TOOL_CALL
@@ -127,7 +154,7 @@ class TraceReplay:
         tool_name: str,
         arguments: Mapping[str, Any] | None = None,
     ) -> ReplayResult:
-        """Return the next matching recorded result, without executing a tool."""
+        """Match raw arguments in memory and return the next redacted result."""
         if not isinstance(tool_name, str) or not tool_name.strip():
             raise ReplayError("tool_name must be a non-empty string")
         if arguments is not None and not isinstance(arguments, Mapping):
@@ -178,10 +205,10 @@ class TraceReplay:
             result = results[0]
             replay_result = ReplayResult(
                 tool_name=recorded_name,
-                call_event_id=call.event_id,
-                result_event_id=result.event_id,
-                correlation_id=correlation_id,
-                result_payload=result.payload,
+                call_event_id=self._safe_event_ids[call.event_id],
+                result_event_id=self._safe_event_ids[result.event_id],
+                correlation_id=self._safe_correlation_ids[correlation_id],
+                result_payload=_redact_payload(result.payload, policy=self._policy),
             )
             self._cursor += 1
             return replay_result

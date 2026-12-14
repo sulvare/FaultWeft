@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from faultweft import AgentEvent, EventKind, Trace
+from faultweft import AgentEvent, EventKind, Trace, redact_trace
 from faultweft.ingest.jsonl import (
     TraceFileError,
     read_trace_jsonl_file,
@@ -36,7 +36,7 @@ class JsonlTests(unittest.TestCase):
 
         self.assertTrue(encoded.endswith("\n"))
         self.assertEqual(len(encoded.splitlines()), 3)
-        self.assertEqual(trace_from_jsonl(encoded), trace)
+        self.assertEqual(trace_from_jsonl(encoded), redact_trace(trace))
 
     def test_v1_jsonl_is_read_and_assigns_event_id(self) -> None:
         encoded = (
@@ -73,7 +73,7 @@ class JsonlTests(unittest.TestCase):
         self.assertTrue(v3_header["trace_id"])
         self.assertTrue(v3_header["created_at"])
         self.assertEqual(v3_header["metadata"], {})
-        self.assertEqual(v3_event["event_id"], first_event.event_id)
+        self.assertEqual(v3_event["event_id"], "[REDACTED]:event:0")
         self.assertIsNone(v3_event["correlation_id"])
 
     def test_v3_jsonl_round_trip_preserves_trace_fields(self) -> None:
@@ -89,9 +89,9 @@ class JsonlTests(unittest.TestCase):
         header = json.loads(encoded.splitlines()[0])
         decoded = trace_from_jsonl(encoded)
 
-        self.assertEqual(header["trace_id"], "trace-1")
+        self.assertEqual(header["trace_id"], "[REDACTED]:trace")
         self.assertEqual(header["metadata"], {"source": "test"})
-        self.assertEqual(decoded, trace)
+        self.assertEqual(decoded, redact_trace(trace))
 
     def test_v2_jsonl_migration_preserves_event_ids_and_adds_trace_fields(self) -> None:
         source_trace = make_trace()
@@ -108,11 +108,11 @@ class JsonlTests(unittest.TestCase):
         migrated_event = json.loads(trace_to_jsonl(first).splitlines()[1])
 
         self.assertEqual(first.trace_id, second.trace_id)
-        self.assertEqual(first.events[0].event_id, source_trace.events[0].event_id)
+        self.assertEqual(first.events[0].event_id, "[REDACTED]:event:0")
         self.assertEqual(first.events[0].correlation_id, source_trace.events[0].correlation_id)
         self.assertEqual(first.created_at, first.events[0].timestamp)
         self.assertEqual(migrated_header["schema_version"], 3)
-        self.assertEqual(migrated_event["event_id"], source_trace.events[0].event_id)
+        self.assertEqual(migrated_event["event_id"], "[REDACTED]:event:0")
 
     def test_duplicate_event_ids_report_the_record_line(self) -> None:
         lines = trace_to_jsonl(make_trace(event_count=2)).splitlines()
@@ -161,7 +161,7 @@ class JsonlTests(unittest.TestCase):
             path = Path(folder) / "trace.jsonl"
             path.write_text(trace_to_jsonl(trace), encoding="utf-8")
 
-            self.assertEqual(read_trace_jsonl_file(path), trace)
+            self.assertEqual(read_trace_jsonl_file(path), redact_trace(trace))
 
     def test_file_reader_enforces_size_limit(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

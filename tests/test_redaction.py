@@ -110,6 +110,46 @@ class RedactionTests(unittest.TestCase):
         self.assertEqual(trace.events[0].payload["password"], "secret-value")
         self.assertEqual(redacted.events[0].payload["password"], "[REDACTED]")
 
+    def test_trace_identifiers_are_pseudonymized_without_breaking_links(self) -> None:
+        timestamp = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        trace = Trace(
+            run_id="customer-123",
+            trace_id="private-trace",
+            events=(
+                AgentEvent(
+                    "customer-123",
+                    0,
+                    EventKind.TOOL_CALL,
+                    timestamp,
+                    event_id="private-call-id",
+                    correlation_id="private-interaction-id",
+                ),
+                AgentEvent(
+                    "customer-123",
+                    1,
+                    EventKind.TOOL_RESULT,
+                    timestamp,
+                    event_id="private-result-id",
+                    correlation_id="private-interaction-id",
+                ),
+            ),
+        )
+
+        redacted = redact_trace(trace)
+
+        self.assertEqual(redacted.run_id, "[REDACTED]:run")
+        self.assertEqual(redacted.trace_id, "[REDACTED]:trace")
+        self.assertEqual(
+            [event.event_id for event in redacted.events],
+            ["[REDACTED]:event:0", "[REDACTED]:event:1"],
+        )
+        self.assertEqual(
+            [event.correlation_id for event in redacted.events],
+            ["[REDACTED]:correlation:1", "[REDACTED]:correlation:1"],
+        )
+        self.assertEqual(trace.run_id, "customer-123")
+        self.assertEqual(trace.events[0].correlation_id, "private-interaction-id")
+
     def test_text_is_not_scanned_for_secret_values(self) -> None:
         trace = make_trace({"message": "token=secret-value"})
 

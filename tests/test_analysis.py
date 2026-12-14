@@ -64,7 +64,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(lifecycle_findings), 1)
         self.assertEqual(
             [evidence.event_id for evidence in lifecycle_findings[0].evidence],
-            ["call-after-finish", "lifecycle-finish"],
+            ["[REDACTED]:event:1", "[REDACTED]:event:0"],
         )
 
     def test_lifecycle_findings_report_duplicate_terminal_events(self) -> None:
@@ -98,7 +98,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(lifecycle_findings), 1)
         self.assertEqual(
             [evidence.event_id for evidence in lifecycle_findings[0].evidence],
-            ["second-finish", "first-finish"],
+            ["[REDACTED]:event:1", "[REDACTED]:event:0"],
         )
 
     def test_partial_trace_has_no_lifecycle_finding(self) -> None:
@@ -192,21 +192,19 @@ class AnalysisTests(unittest.TestCase):
             ),
         )
 
-        expected_result_ids = (
-            "result-without-id",
-            "result-unknown-id",
-            "result-before-call",
-            "ambiguous-result",
-        )
-        for trace, expected_result_id in zip(traces, expected_result_ids, strict=True):
-            with self.subTest(result=expected_result_id):
+        expected_result_steps = (0, 0, 0, 2)
+        for trace, expected_step in zip(traces, expected_result_steps, strict=True):
+            with self.subTest(result=expected_step):
                 findings = [
                     finding
                     for finding in analyze_trace(trace)
                     if finding.rule_id == "tool-result-without-call"
                 ]
                 self.assertEqual(len(findings), 1)
-                self.assertEqual(findings[0].evidence[0].event_id, expected_result_id)
+                self.assertEqual(
+                    findings[0].evidence[0].event_id,
+                    f"[REDACTED]:event:{expected_step}",
+                )
 
     def make_tool_attempt(
         self,
@@ -267,7 +265,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         finding = findings[0]
         self.assertEqual(finding.rule_id, "explicit-error-event")
-        self.assertEqual(finding.evidence[0].event_id, "event-0")
+        self.assertEqual(finding.evidence[0].event_id, "[REDACTED]:event:0")
         self.assertEqual(finding.evidence[0].step_index, 0)
         self.assertTrue(finding.deterministic)
         self.assertEqual(finding.confidence, "high")
@@ -320,7 +318,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0].rule_id, "failed-tool-result")
         self.assertEqual(findings[0].category, "tool_error")
-        self.assertEqual(findings[0].evidence[0].event_id, "failed-tool-event")
+        self.assertEqual(findings[0].evidence[0].event_id, "[REDACTED]:event:1")
         self.assertNotIn("private tool output", repr(findings))
 
     def test_failed_status_values_are_case_and_space_insensitive(self) -> None:
@@ -412,7 +410,10 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0].rule_id, "missing-tool-result")
         self.assertEqual(findings[0].severity.value, "warning")
-        self.assertEqual([item.event_id for item in findings[0].evidence], ["call-1", "finish-1"])
+        self.assertEqual(
+            [item.event_id for item in findings[0].evidence],
+            ["[REDACTED]:event:0", "[REDACTED]:event:1"],
+        )
 
     def test_correlated_result_prevents_missing_result_finding(self) -> None:
         events = (
@@ -571,7 +572,12 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(retry_findings[0].severity.value, "warning")
         self.assertEqual(
             [item.event_id for item in retry_findings[0].evidence],
-            ["call-0", "result-0", "call-1", "result-1"],
+            [
+                "[REDACTED]:event:0",
+                "[REDACTED]:event:1",
+                "[REDACTED]:event:2",
+                "[REDACTED]:event:3",
+            ],
         )
         self.assertNotIn("private search term", repr(retry_findings))
         self.assertNotIn("private result output", repr(retry_findings))
@@ -708,7 +714,7 @@ class AnalysisTests(unittest.TestCase):
 
         self.assertEqual(len(workflow_findings), 1)
         self.assertIn("report-flow", workflow_findings[0].summary)
-        self.assertEqual(workflow_findings[0].evidence[0].event_id, "unexpected-call")
+        self.assertEqual(workflow_findings[0].evidence[0].event_id, "[REDACTED]:event:1")
         self.assertEqual(workflow_findings[0].severity.value, "warning")
 
     def test_missing_expected_call_uses_run_finish_as_evidence(self) -> None:
@@ -738,7 +744,7 @@ class AnalysisTests(unittest.TestCase):
             item for item in findings if item.rule_id == "declared-tool-sequence"
         )
 
-        self.assertEqual(workflow_finding.evidence[0].event_id, "workflow-finish")
+        self.assertEqual(workflow_finding.evidence[0].event_id, "[REDACTED]:event:1")
 
     def test_declared_sequence_waits_for_run_finished(self) -> None:
         trace = Trace(
@@ -852,7 +858,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(precedence_findings), 1)
         self.assertEqual(
             precedence_findings[0].evidence[0].event_id,
-            "send-before-approval",
+            "[REDACTED]:event:0",
         )
         self.assertEqual(precedence_findings[0].severity.value, "warning")
         self.assertNotIn("private-secret", repr(precedence_findings))
@@ -935,7 +941,7 @@ class AnalysisTests(unittest.TestCase):
         ]
 
         self.assertEqual(len(precedence_findings), 1)
-        self.assertEqual(precedence_findings[0].evidence[0].event_id, "send-after-finish")
+        self.assertEqual(precedence_findings[0].evidence[0].event_id, "[REDACTED]:event:1")
 
     def test_tool_precedence_rejects_identical_tool_names(self) -> None:
         with self.assertRaisesRegex(ValueError, "must differ"):
@@ -1052,7 +1058,7 @@ class AnalysisTests(unittest.TestCase):
         ]
 
         self.assertEqual(len(result_order_findings), 1)
-        self.assertEqual(result_order_findings[0].evidence[0].event_id, "send-call")
+        self.assertEqual(result_order_findings[0].evidence[0].event_id, "[REDACTED]:event:1")
 
     def test_tool_result_before_tool_rejects_result_after_dependent(self) -> None:
         events = (
@@ -1174,7 +1180,7 @@ class AnalysisTests(unittest.TestCase):
         ]
 
         self.assertEqual(len(result_order_findings), 1)
-        self.assertEqual(result_order_findings[0].evidence[0].event_id, "send-before-result")
+        self.assertEqual(result_order_findings[0].evidence[0].event_id, "[REDACTED]:event:1")
 
     def test_tool_result_before_tool_requires_result_after_prerequisite(self) -> None:
         events = (
@@ -1328,7 +1334,7 @@ class AnalysisTests(unittest.TestCase):
 
         self.assertEqual(len(argument_findings), 1)
         self.assertEqual(argument_findings[0].category, "tool_argument_violation")
-        self.assertEqual(argument_findings[0].evidence[0].event_id, "argument-call")
+        self.assertEqual(argument_findings[0].evidence[0].event_id, "[REDACTED]:event:0")
         self.assertNotIn("private", repr(argument_findings))
         self.assertNotIn("secret-value-that-must-not-leak", repr(argument_findings))
 
@@ -1377,7 +1383,7 @@ class AnalysisTests(unittest.TestCase):
         type_findings = [item for item in findings if item.rule_id == "tool-argument-types"]
 
         self.assertEqual(len(type_findings), 1)
-        self.assertEqual(type_findings[0].evidence[0].event_id, "typed-argument-call")
+        self.assertEqual(type_findings[0].evidence[0].event_id, "[REDACTED]:event:0")
         self.assertNotIn("secret-value-that-must-not-leak", repr(type_findings))
         self.assertNotIn("42", type_findings[0].summary)
 
@@ -1496,7 +1502,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(value_findings), 3)
         self.assertEqual(
             [item.evidence[0].event_id for item in value_findings],
-            ["missing-mode", "numeric-mode", "forbidden-mode"],
+            ["[REDACTED]:event:0", "[REDACTED]:event:1", "[REDACTED]:event:2"],
         )
         for private_text in ("private-key-name", "allowed-secret", "forbidden-secret"):
             self.assertNotIn(private_text, repr(value_findings))
@@ -1642,11 +1648,11 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(
             [item.evidence[0].event_id for item in range_findings],
             [
-                "range-missing",
-                "range-boolean",
-                "range-string",
-                "range-too-low",
-                "range-too-high",
+                "[REDACTED]:event:0",
+                "[REDACTED]:event:1",
+                "[REDACTED]:event:2",
+                "[REDACTED]:event:3",
+                "[REDACTED]:event:4",
             ],
         )
         self.assertTrue(all(item.severity.value == "error" for item in range_findings))

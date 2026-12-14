@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
 from faultweft.ingest._atomic_writer import AtomicWriteError, write_new_file
@@ -13,7 +12,7 @@ from faultweft.ingest._file_reader import (
 )
 from faultweft.ingest.jsonl import trace_from_jsonl, trace_to_jsonl
 from faultweft.models import Trace
-from faultweft.redaction import RedactionPolicy, redact_trace
+from faultweft.redaction import RedactionPolicy
 from faultweft.serialization import trace_from_json, trace_to_json
 
 
@@ -53,16 +52,14 @@ def write_trace_file(
         raise TraceFileError("cannot write trace file") from exc
 
     suffix = destination.suffix.lower()
-    encode: Callable[[Trace], str]
     if suffix == ".json":
-        encode = trace_to_json
+        encoded = trace_to_json(trace, policy=policy)
     elif suffix == ".jsonl":
-        encode = trace_to_jsonl
+        encoded = trace_to_jsonl(trace, policy=policy)
     else:
         raise TraceFileError("trace file extension must be .json or .jsonl")
 
-    redacted = redact_trace(trace, policy=policy)
-    content = encode(redacted).encode("utf-8")
+    content = encoded.encode("utf-8")
     if len(content) > max_bytes:
         raise TraceFileError(f"trace file exceeds the {max_bytes}-byte limit")
 

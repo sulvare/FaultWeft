@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from faultweft.ingest._file_reader import (
     DEFAULT_MAX_TRACE_BYTES as DEFAULT_MAX_TRACE_BYTES,
@@ -12,6 +12,9 @@ from faultweft.ingest._file_reader import (
     read_utf8_trace_text,
 )
 from faultweft.models import Trace
+
+if TYPE_CHECKING:
+    from faultweft.redaction import RedactionPolicy
 from faultweft.serialization import (
     SCHEMA_VERSION,
     TraceFormatError,
@@ -31,9 +34,13 @@ _JSONL_EVENT_FIELDS = _EVENT_FIELDS | {"record_type"}
 _JSONL_EVENT_FIELDS_V1 = _EVENT_FIELDS_V1 | {"record_type"}
 
 
-def trace_to_jsonl(trace: Trace) -> str:
-    """Serialize one trace as a header followed by one event per line."""
-    data = trace_to_dict(trace)
+def trace_to_jsonl(
+    trace: Trace,
+    *,
+    policy: RedactionPolicy | None = None,
+) -> str:
+    """Serialize a sanitized trace as a header followed by event lines."""
+    data = trace_to_dict(trace, policy=policy)
     header = {
         "record_type": "trace",
         "schema_version": SCHEMA_VERSION,

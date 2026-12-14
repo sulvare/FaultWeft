@@ -913,7 +913,8 @@ class CliTests(unittest.TestCase):
         code, stdout, stderr = self.run_cli("validate", str(path))
 
         self.assertEqual(code, 0)
-        self.assertIn("Valid trace: cli-run (1 event)", stdout)
+        self.assertIn("Valid trace (1 event)", stdout)
+        self.assertNotIn("cli-run", stdout)
         self.assertEqual(stderr, "")
 
     def test_inspect_accepts_jsonl_without_printing_payload(self) -> None:
@@ -924,8 +925,10 @@ class CliTests(unittest.TestCase):
         code, stdout, stderr = self.run_cli("inspect", str(path))
 
         self.assertEqual(code, 0)
-        self.assertIn("Run: cli-run", stdout)
-        self.assertIn(f"0 [{trace.events[0].event_id}] agent_message", stdout)
+        self.assertIn("Run: [REDACTED]:run", stdout)
+        self.assertIn("0 event=[REDACTED]:event:0 agent_message", stdout)
+        self.assertNotIn("cli-run", stdout)
+        self.assertNotIn(trace.events[0].event_id, stdout)
         self.assertNotIn("synthetic secret text", stdout)
         self.assertEqual(stderr, "")
 
@@ -985,7 +988,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("Findings: 1", stdout)
         self.assertIn("explicit-error-event", stdout)
         self.assertIn("confidence: high", stdout)
-        self.assertIn("error-event-1", stdout)
+        self.assertIn("[REDACTED]:event:1", stdout)
+        self.assertNotIn("error-event-1", stdout)
         self.assertNotIn("private error detail", stdout)
         self.assertEqual(stderr, "")
 
@@ -1005,7 +1009,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("failed-tool-result", stdout)
-        self.assertIn("tool-event-1", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("tool-event-1", stdout)
         self.assertNotIn("private output", stdout)
         self.assertEqual(stderr, "")
 
@@ -1034,8 +1039,10 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("missing-tool-result", stdout)
         self.assertIn("[warning]", stdout)
-        self.assertIn("call-missing-1", stdout)
-        self.assertIn("finish-missing-1", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertIn("[REDACTED]:event:1", stdout)
+        self.assertNotIn("call-missing-1", stdout)
+        self.assertNotIn("finish-missing-1", stdout)
         self.assertNotIn("private query", stdout)
         self.assertEqual(stderr, "")
 
@@ -1119,7 +1126,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("declared-tool-sequence", stdout)
-        self.assertIn("unexpected-call", stdout)
+        self.assertIn("[REDACTED]:event:1", stdout)
+        self.assertNotIn("unexpected-call", stdout)
         self.assertNotIn("private path", stdout)
         self.assertEqual(stderr, "")
 
@@ -1160,7 +1168,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("declared-tool-precedence", stdout)
-        self.assertIn("send-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("send-call", stdout)
         self.assertNotIn("private-secret", stdout)
         self.assertEqual(stderr, "")
 
@@ -1246,7 +1255,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Findings: 1", stdout)
         self.assertIn("tool-result-before-tool", stdout)
-        self.assertIn("send-call", stdout)
+        self.assertIn("[REDACTED]:event:1", stdout)
+        self.assertNotIn("send-call", stdout)
         for private_text in (
             "private-call-token",
             "private-message-body",
@@ -1522,7 +1532,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("required-tool-arguments", stdout)
-        self.assertIn("argument-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("argument-call", stdout)
         self.assertNotIn("private query", stdout)
         self.assertEqual(stderr, "")
 
@@ -1556,7 +1567,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("tool-argument-types", stdout)
-        self.assertIn("typed-argument-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("typed-argument-call", stdout)
         self.assertNotIn("private query text", stdout)
         self.assertEqual(stderr, "")
 
@@ -1597,7 +1609,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("Findings: 1", stdout)
-        self.assertIn("value-argument-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("value-argument-call", stdout)
         self.assertNotIn(actual_value, stdout)
         for allowed_value in allowed_values:
             self.assertNotIn(allowed_value, stdout)
@@ -1673,7 +1686,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("Findings: 1", stdout)
-        self.assertIn("range-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("range-call", stdout)
         for private_value in (str(actual_value), lower_bound, upper_bound):
             self.assertNotIn(private_value, stdout)
         self.assertEqual(stderr, "")

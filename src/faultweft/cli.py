@@ -22,6 +22,7 @@ from faultweft.analysis import (
 from faultweft.ingest._file_reader import TraceFileError
 from faultweft.ingest.files import read_trace_file, write_trace_file
 from faultweft.regression import RegressionPreviewError, preview_regression_test
+from faultweft.redaction import redact_trace
 from faultweft.regression_files import (
     RegressionTestWriteError,
     write_regression_test_preview,
@@ -184,7 +185,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "validate":
         count = len(trace.events)
         unit = "event" if count == 1 else "events"
-        print(f"Valid trace: {trace.run_id} ({count} {unit})")
+        print(f"Valid trace ({count} {unit})")
         return 0
 
     if args.command == "sanitize":
@@ -590,14 +591,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"    limitation: {finding.limitations}")
         return 0
 
-    print(f"Run: {trace.run_id}")
-    print(f"Events: {len(trace.events)}")
-    for event in trace.events:
+    sanitized_trace = redact_trace(trace)
+    print(f"Run: {sanitized_trace.run_id}")
+    print(f"Events: {len(sanitized_trace.events)}")
+    for event in sanitized_trace.events:
         correlation = (
-            f" correlation={event.correlation_id}" if event.correlation_id is not None else ""
+            f" correlation={event.correlation_id}"
+            if event.correlation_id is not None
+            else ""
         )
         print(
-            f"  {event.step_index} [{event.event_id}] {event.kind.value} "
+            f"  {event.step_index} event={event.event_id} {event.kind.value} "
             f"@ {event.timestamp.isoformat()}{correlation}"
         )
     return 0

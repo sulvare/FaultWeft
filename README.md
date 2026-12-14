@@ -27,7 +27,7 @@ FaultWeft is being built around a small feedback loop:
 
 ## Current scope
 
-The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. `TraceReplay` can return a matching recorded tool result from memory without invoking the tool. Persist only when you explicitly call `write_trace_file`; it writes a new JSON/JSONL file and redacts known sensitive field names in event payloads and trace metadata. The core writes version 3 and reads versions 1, 2, and 3. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, and previews pytest skeletons for supported structural invariants.
+The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names in event payloads and trace metadata and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes version 3 and reads versions 1, 2, and 3. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, and previews pytest skeletons for supported structural invariants.
 
 ```python
 from faultweft import EventKind, TraceRecorder, write_trace_file
@@ -100,7 +100,7 @@ print(result_payload)
 replay.assert_complete()  # Fails if the test skipped a recorded tool call.
 ```
 
-Replay is synchronous and stays in memory. A shared replay session serializes calls so concurrent handlers cannot consume the same recorded call twice. The callback does not run code or make network calls, and its result mapping is read-only. Returned data comes from the trace and is not automatically redacted; use synthetic or sanitized traces when responses may contain secrets.
+Replay is synchronous and stays in memory. A shared replay session serializes calls so concurrent handlers cannot consume the same recorded call twice. The callback does not run code or make network calls, and its result mapping is read-only. It matches against the original recorded request and returns a copy with known sensitive fields redacted and IDs replaced. Redaction only recognizes configured field names; it does not scan free text, unknown fields, or timestamps. Raw values remain in the original in-memory trace.
 
 ## Optional LangChain Core adapter
 
@@ -115,7 +115,7 @@ The example records a local tool call and replays its saved response without cal
 
 The adapter captures only registered structured tool calls with an argument schema. It records the raw JSON-compatible arguments supplied to the callback, successful results, error class names without error text, and only successful `ToolMessage.content` (not artifacts). These are pre-validation inputs, so defaults or values added during schema validation may be absent. Non-JSON results receive a not-replayable marker. It does not capture prompts, model messages, chain state, metadata, tags, or unregistered tools. Replay advertises the same public JSON argument schema and only returns a saved response for an exact recorded input; it does not call the original tool or run Pydantic validators. If LangChain converts a handled tool exception into plain text without an error-status `ToolMessage`, the adapter cannot distinguish that text from a normal result. The adapter itself makes no network requests, but your LangChain model and tool functions may.
 
-The adapter does not redact data in memory. Tool arguments and results may contain secrets or personal data; use synthetic or sanitized data and inspect it before explicit persistence.
+The adapter keeps callback arguments and results in memory without redaction. Public serialization and replay output are redacted, but unknown field names and secrets embedded in free text can remain. Use synthetic or sanitized input and avoid logging or printing raw in-memory traces.
 
 ## Regression test preview
 

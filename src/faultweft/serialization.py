@@ -9,8 +9,11 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
+
+if TYPE_CHECKING:
+    from faultweft.redaction import RedactionPolicy
 
 from faultweft.models import (
     AgentEvent,
@@ -33,8 +36,8 @@ class TraceFormatError(ValueError):
     """Raised when trace data does not match a supported FaultWeft schema."""
 
 
-def trace_to_dict(trace: Trace) -> dict[str, Any]:
-    """Convert a Trace to a versioned, JSON-compatible dictionary."""
+def _trace_to_dict_unredacted(trace: Trace) -> dict[str, Any]:
+    """Create the internal, unredacted representation for trusted core paths."""
     if not isinstance(trace, Trace):
         raise TraceFormatError("trace must be a Trace instance")
 
@@ -73,9 +76,26 @@ def trace_to_dict(trace: Trace) -> dict[str, Any]:
     }
 
 
-def trace_to_json(trace: Trace, *, indent: int | None = 2) -> str:
-    """Serialize a Trace to deterministic UTF-8-compatible JSON text."""
-    data = trace_to_dict(trace)
+def trace_to_dict(
+    trace: Trace,
+    *,
+    policy: RedactionPolicy | None = None,
+) -> dict[str, Any]:
+    """Return a sanitized, versioned dictionary suitable for external output."""
+    data = _trace_to_dict_unredacted(trace)
+    from faultweft.redaction import _redact_trace_data
+
+    return _redact_trace_data(data, policy=policy)
+
+
+def trace_to_json(
+    trace: Trace,
+    *,
+    indent: int | None = 2,
+    policy: RedactionPolicy | None = None,
+) -> str:
+    """Serialize a sanitized Trace to deterministic UTF-8-compatible JSON text."""
+    data = trace_to_dict(trace, policy=policy)
     try:
         return json.dumps(
             data,

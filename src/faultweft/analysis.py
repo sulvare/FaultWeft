@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from hashlib import sha256
 import json
@@ -12,6 +12,7 @@ from types import MappingProxyType
 from typing import Mapping, cast
 
 from faultweft.models import AgentEvent, EventKind, Trace
+from faultweft.redaction import redact_trace
 from faultweft.serialization import TraceFormatError, trace_to_dict
 
 ERROR_EVENT_RULE_ID = "explicit-error-event"
@@ -455,7 +456,36 @@ def analyze_trace(
     findings.extend(_tool_result_status_before_tool_findings(trace, selected_invariants))
     findings.extend(_trace_lifecycle_findings(trace))
     findings.extend(_tool_result_without_call_findings(trace, calls_by_correlation_id))
-    return tuple(findings)
+
+    sanitized_trace = redact_trace(trace)
+    safe_event_ids = {
+        original.event_id: safe.event_id
+        for original, safe in zip(trace.events, sanitized_trace.events, strict=True)
+    }
+    safe_findings: list[Finding] = []
+    for index, finding in enumerate(findings, start=1):
+        safe_evidence = tuple(
+            replace(item, event_id=safe_event_ids[item.event_id])
+            for item in finding.evidence
+        )
+        identity = "\0".join(
+            (
+                sanitized_trace.run_id,
+                finding.rule_id,
+                str(finding.rule_version),
+                str(index),
+                *(str(item.step_index) for item in safe_evidence),
+            )
+        )
+        safe_findings.append(
+            replace(
+                finding,
+                finding_id="fw-" + sha256(identity.encode("utf-8")).hexdigest()[:16],
+                run_id=sanitized_trace.run_id,
+                evidence=safe_evidence,
+            )
+        )
+    return tuple(safe_findings)
 
 
 def _trace_lifecycle_findings(trace: Trace) -> list[Finding]:

@@ -2,7 +2,14 @@ from datetime import datetime, timedelta, timezone
 import unittest
 from unittest.mock import patch
 
-from faultweft import MAX_EVENT_PAYLOAD_BYTES, MAX_EVENT_PAYLOAD_DEPTH, AgentEvent, EventKind, Trace
+from faultweft import (
+    MAX_EVENT_PAYLOAD_BYTES,
+    MAX_EVENT_PAYLOAD_DEPTH,
+    AgentEvent,
+    EventKind,
+    Trace,
+    redact_trace,
+)
 from faultweft.serialization import (
     SCHEMA_VERSION,
     SUPPORTED_SCHEMA_VERSIONS,
@@ -39,12 +46,57 @@ class SerializationTests(unittest.TestCase):
         encoded = trace_to_json(trace)
         decoded = trace_from_json(encoded)
 
-        self.assertEqual(decoded, trace)
+        self.assertEqual(decoded, redact_trace(trace))
         self.assertIn("Привет", encoded)
         self.assertIn("+03:00", encoded)
+        self.assertNotIn("run-1", encoded)
+        self.assertNotIn("trace-1", encoded)
+        self.assertNotIn("event-1", encoded)
+        self.assertNotIn("group-1", encoded)
 
     def test_serialized_format_has_schema_version(self) -> None:
         self.assertEqual(trace_to_dict(make_trace())["schema_version"], SCHEMA_VERSION)
+
+    def test_json_serializers_redact_sensitive_fields_before_output(self) -> None:
+        trace = Trace(
+            run_id="customer-run",
+            events=(
+                AgentEvent(
+                    run_id="customer-run",
+                    step_index=0,
+                    kind=EventKind.AGENT_MESSAGE,
+                    timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    payload={
+                        "request": {"Authorization": "Bearer secret-value"},
+                        "message": "token=visible-text",
+                    },
+                    event_id="customer-event",
+                    correlation_id="customer-correlation",
+                ),
+            ),
+            trace_id="customer-trace",
+            metadata={"password": "metadata-secret"},
+        )
+
+        output = trace_to_json(trace)
+        serialized = trace_to_dict(trace)
+
+        for private_value in (
+            "Bearer secret-value",
+            "metadata-secret",
+            "customer-run",
+            "customer-trace",
+            "customer-event",
+            "customer-correlation",
+        ):
+            self.assertNotIn(private_value, output)
+        self.assertEqual(
+            serialized["events"][0]["payload"]["request"]["Authorization"],
+            "[REDACTED]",
+        )
+        self.assertEqual(serialized["metadata"]["password"], "[REDACTED]")
+        self.assertEqual(serialized["events"][0]["payload"]["message"], "token=visible-text")
+        self.assertEqual(trace.events[0].payload["request"]["Authorization"], "Bearer secret-value")
 
     def test_supported_schema_versions_are_explicit(self) -> None:
         self.assertEqual(SUPPORTED_SCHEMA_VERSIONS, frozenset({1, 2, 3}))
@@ -131,9 +183,9 @@ class SerializationTests(unittest.TestCase):
     def test_event_and_correlation_ids_round_trip(self) -> None:
         decoded = trace_from_json(trace_to_json(make_trace()))
 
-        self.assertEqual(decoded.events[0].event_id, "event-1")
-        self.assertEqual(decoded.events[0].correlation_id, "group-1")
-        self.assertEqual(decoded.trace_id, "trace-1")
+        self.assertEqual(decoded.events[0].event_id, "[REDACTED]:event:0")
+        self.assertEqual(decoded.events[0].correlation_id, "[REDACTED]:correlation:1")
+        self.assertEqual(decoded.trace_id, "[REDACTED]:trace")
         self.assertEqual(decoded.created_at, make_trace().created_at)
         self.assertEqual(decoded.metadata, {"source": "unit-test"})
 
