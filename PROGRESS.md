@@ -23,7 +23,7 @@
 **Осталось**
 
 - Ветка `codex/analyzer-p4-p6-20261215` опубликована; открыт черновой PR #7 поверх PR #6.
-- Для последнего проверенного commit `a9d4abc0eb12676b28a301f71b8e05e5f6f29b53` GitHub Actions run #39 прошёл на Linux Python 3.11/3.12 и Windows; macOS job всё ещё в очереди.
+- GitHub Actions для опубликованной ветки прошёл на Linux Python 3.11/3.12 и Windows; macOS job всё ещё в очереди.
 
 ## 2026-12-15 — Повторная проверка GitHub CI
 
