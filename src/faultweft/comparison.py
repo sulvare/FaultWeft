@@ -373,7 +373,6 @@ def _strict_json_equal(left: Any, right: Any) -> bool:
         )
     if isinstance(left, list):
         return len(left) == len(right) and all(
-            _strict_json_equal(left_item, right_item)
-            for left_item, right_item in zip(left, right)
+            _strict_json_equal(left_item, right_item) for left_item, right_item in zip(left, right)
         )
     return left == right

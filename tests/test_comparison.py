@@ -265,17 +265,20 @@ class CompareTracesTests(unittest.TestCase):
             events=(*base.events, call_event_duplicate_result),
         )
         missing = make_trace((), prefix="missing")
-        no_result = Trace(run_id="no-result", events=(
-            AgentEvent(
-                run_id="no-result",
-                step_index=0,
-                kind=EventKind.TOOL_CALL,
-                timestamp=_TIME,
-                payload={"name": "search", "arguments": {}},
-                event_id="orphan-call",
-                correlation_id="orphan-call-correlation",
+        no_result = Trace(
+            run_id="no-result",
+            events=(
+                AgentEvent(
+                    run_id="no-result",
+                    step_index=0,
+                    kind=EventKind.TOOL_CALL,
+                    timestamp=_TIME,
+                    payload={"name": "search", "arguments": {}},
+                    event_id="orphan-call",
+                    correlation_id="orphan-call-correlation",
+                ),
             ),
-        ))
+        )
 
         ambiguous_result = compare_traces(ambiguous, missing)
         missing_result = compare_traces(no_result, missing)
