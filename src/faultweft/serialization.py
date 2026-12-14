@@ -204,6 +204,13 @@ def trace_from_dict(data: object) -> Trace:
         created_at = events[0].timestamp
         metadata = {}
 
+    if (
+        not isinstance(trace_id, str)
+        or not isinstance(created_at, datetime)
+        or not isinstance(metadata, dict)
+    ):
+        raise TraceFormatError("trace is missing required envelope fields")
+
     try:
         return Trace(
             run_id=run_id,

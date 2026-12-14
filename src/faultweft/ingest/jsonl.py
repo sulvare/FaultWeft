@@ -272,6 +272,8 @@ def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
                 )
 
         try:
+            if version is None:
+                raise TraceFormatError("schema_version must be present")
             event_data = _event_data(decoded, legacy=legacy, version=version)
             earlier_event_ids = event_ids.copy()
             event, previous_step = _parse_event(
@@ -303,9 +305,9 @@ def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
             message="JSONL input contains no trace records",
         )
     if not events:
-        line = max(line_number, 1)
+        empty_trace_line_number = max(line_number, 1)
         raise _error(
-            line,
+            empty_trace_line_number,
             byte_offset,
             code="empty_trace",
             message="trace must contain at least one event",
