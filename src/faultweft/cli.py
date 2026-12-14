@@ -13,6 +13,7 @@ from typing import Any, NoReturn
 
 from faultweft.analysis import (
     Finding,
+    KnownToolsInvariant,
     ToolArgumentsInvariant,
     ToolArgumentTypesInvariant,
     ToolArgumentRangesInvariant,
@@ -59,6 +60,7 @@ _FINDING_CODES = {
     "tool-argument-types": "TOOL.ARGUMENT_TYPE_MISMATCH",
     "tool-argument-values": "TOOL.ARGUMENT_VALUE_OUT_OF_ALLOWLIST",
     "tool-argument-ranges": "TOOL.ARGUMENT_OUT_OF_RANGE",
+    "unknown-tool": "TOOL.UNKNOWN_NAME",
 }
 
 
@@ -226,6 +228,16 @@ def _source_event_lines(trace_file: str, trace: Trace) -> dict[int, int]:
     legacy_header = isinstance(first_record, dict) and first_record.get("record_type") == "trace"
     first_event_line = 2 if legacy_header else 1
     return {event.step_index: first_event_line + index for index, event in enumerate(trace.events)}
+
+
+def _known_tools_invariant(
+    tool_names: Sequence[str] | None,
+    *,
+    invariant_id: str = "cli-known-tools",
+) -> KnownToolsInvariant | None:
+    if tool_names is None:
+        return None
+    return KnownToolsInvariant(invariant_id, frozenset(tool_names))
 
 
 def _finding_data(
@@ -421,6 +433,12 @@ def _build_parser() -> argparse.ArgumentParser:
         )
         if name == "analyze":
             command.add_argument(
+                "--known-tools",
+                nargs="+",
+                metavar="TOOL",
+                help="detect tool calls outside this explicit allowlist",
+            )
+            command.add_argument(
                 "--expected-tools",
                 nargs="*",
                 metavar="TOOL",
@@ -485,6 +503,12 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="output_format",
         help="choose human-readable text or machine-readable JSON",
     )
+    report.add_argument(
+        "--known-tools",
+        nargs="+",
+        metavar="TOOL",
+        help="check tool calls against this explicit allowlist",
+    )
 
     preview = commands.add_parser(
         "preview-test",
@@ -497,6 +521,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="prompt before saving the preview to a new .py file",
     )
     preview_options = preview.add_mutually_exclusive_group(required=True)
+    preview_options.add_argument(
+        "--known-tools",
+        nargs="+",
+        metavar="TOOL",
+        help="allow only these exact tool names in the previewed test",
+    )
     preview_options.add_argument(
         "--expected-tools",
         nargs="+",
@@ -594,7 +624,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "report":
         try:
-            findings = analyze_trace(trace)
+            known_tools = _known_tools_invariant(args.known_tools)
+        except ValueError:
+            return _emit_argument_error("invalid --known-tools configuration", args.output_format)
+        invariants = (known_tools,) if known_tools is not None else ()
+        try:
+            findings = analyze_trace(trace, invariants=invariants)
             source_lines = _source_event_lines(args.trace_file, trace)
             _, output = _bounded_report(
                 trace,
@@ -623,7 +658,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "preview-test":
         try:
             invariant: TraceInvariant
-            if args.expected_tools is not None:
+            if args.known_tools is not None:
+                known_tools = _known_tools_invariant(
+                    args.known_tools,
+                    invariant_id="cli-preview-known-tools",
+                )
+                if known_tools is None:
+                    raise ValueError("invalid preview configuration")
+                invariant = known_tools
+                rule_id = "unknown-tool"
+            elif args.expected_tools is not None:
                 invariant = ToolSequenceInvariant(
                     invariant_id="cli-preview-sequence",
                     expected_tools=tuple(args.expected_tools),
@@ -800,6 +844,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "analyze":
         invariants: list[TraceInvariant] = []
+        try:
+            known_tools = _known_tools_invariant(args.known_tools)
+        except ValueError:
+            return _emit_argument_error("invalid --known-tools configuration", args.output_format)
+        if known_tools is not None:
+            invariants.append(known_tools)
         if args.expected_tools is not None:
             try:
                 invariants.append(

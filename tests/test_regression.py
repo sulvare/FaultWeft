@@ -10,6 +10,7 @@ from unittest.mock import patch
 from faultweft import (
     AgentEvent,
     EventKind,
+    KnownToolsInvariant,
     RegressionPreviewError,
     ToolArgumentRangesInvariant,
     ToolArgumentTypesInvariant,
@@ -52,6 +53,10 @@ def _event(
 
 
 def _supported_cases() -> tuple[tuple[str, Trace, object], ...]:
+    known_tools_trace = Trace(
+        "known-tools-run",
+        (_event("known-tools-run", 0, EventKind.TOOL_CALL, name="delete", event_id="known-call"),),
+    )
     sequence_trace = Trace(
         "sequence-run",
         (
@@ -140,6 +145,11 @@ def _supported_cases() -> tuple[tuple[str, Trace, object], ...]:
         ),
     )
     return (
+        (
+            "unknown-tool",
+            known_tools_trace,
+            KnownToolsInvariant("original-known-tools-id", frozenset({"search"})),
+        ),
         (
             "declared-tool-sequence",
             sequence_trace,

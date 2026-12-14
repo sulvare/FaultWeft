@@ -52,6 +52,7 @@ python -m faultweft analyze examples/tool_failure_trace.json
 python -m faultweft analyze examples/missing_tool_result_trace.json
 python -m faultweft analyze examples/retry_loop_trace.json
 python -m faultweft analyze examples/sample_trace.jsonl --expected-tools search
+python -m faultweft analyze examples/sample_trace.jsonl --known-tools search summarize
 python -m faultweft analyze examples/sample_trace.jsonl --tool-before fetch:search
 python -m faultweft analyze examples/sample_trace.jsonl --tool-result-before fetch:search
 python -m faultweft analyze examples/sample_trace.jsonl --tool-result-status-before fetch:ok:search
@@ -75,7 +76,7 @@ python -m faultweft analyze examples/missing_argument_trace.json --argument-type
 
 ## Предварительный просмотр регрессионного теста
 
-`preview_regression_test(trace, finding, invariant)` создаёт объект `RegressionTestPreview` в памяти. Поддержаны `ToolSequenceInvariant`, `ToolPrecedenceInvariant`, `ToolResultBeforeToolInvariant`, `ToolResultStatusBeforeToolInvariant`, `ToolArgumentsInvariant`, `ToolArgumentTypesInvariant`, `ToolArgumentValuesInvariant` и `ToolArgumentRangesInvariant`. Встроенные findings детекторов не поддерживаются.
+`preview_regression_test(trace, finding, invariant)` создаёт объект `RegressionTestPreview` в памяти. Поддержаны `KnownToolsInvariant`, `ToolSequenceInvariant`, `ToolPrecedenceInvariant`, `ToolResultBeforeToolInvariant`, `ToolResultStatusBeforeToolInvariant`, `ToolArgumentsInvariant`, `ToolArgumentTypesInvariant`, `ToolArgumentValuesInvariant` и `ToolArgumentRangesInvariant`. Встроенные findings детекторов не поддерживаются.
 
 Пример для finding, полученного по поддерживаемому инварианту:
 
@@ -93,10 +94,11 @@ print(preview.source)
 
 `preview.source` — шаблон pytest с fixture `trace_under_test`. Эта fixture должна передать `Trace`, полученную или записанную при выполнении конкретного агента. Сам сгенерированный тест лишь вызывает `analyze_trace(trace_under_test, ...)` и не запускает агента. Настроенные имена, allowlist-значения и числовые границы могут быть в шаблоне; payload трассы и фактические значения аргументов туда не включаются. Не передавай секреты в настройки инвариантов. Перед использованием вручную проверь шаблон и подключи его к существующему harness, который запускает агента и передаёт записанную трассу. `preview_regression_test` только возвращает объект в памяти; он ничего не сохраняет и не запускает.
 
-CLI-preview поддерживает восемь взаимоисключающих вариантов: ожидаемую последовательность, требование более раннего вызова, требование связанного результата, требование статуса связанного результата, обязательное имя аргумента, тип аргумента, allowlist строковых значений и числовой диапазон. Параметры значений и диапазонов можно повторять для нескольких аргументов одного инструмента.
+CLI-preview поддерживает девять взаимоисключающих вариантов: allowlist имён инструментов, ожидаемую последовательность, требование более раннего вызова, требование связанного результата, требование статуса связанного результата, обязательное имя аргумента, тип аргумента, allowlist строковых значений и числовой диапазон. Параметры значений и диапазонов можно повторять для нескольких аргументов одного инструмента.
 
 ```bash
 faultweft preview-test examples/sample_trace.jsonl --expected-tools search summarize
+faultweft preview-test examples/sample_trace.jsonl --known-tools search summarize
 faultweft preview-test examples/sample_trace.jsonl --tool-before fetch:search
 faultweft preview-test examples/sample_trace.jsonl --tool-result-before fetch:search
 faultweft preview-test TRACE --tool-result-status-before fetch:ok:search

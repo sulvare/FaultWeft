@@ -1,6 +1,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -258,6 +259,21 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("private-event-id", stdout)
         self.assertEqual(stderr, "")
         self.assertEqual(set(self.folder.iterdir()), before)
+
+    def test_preview_test_supports_known_tools_allowlist_without_payload(self) -> None:
+        path = self.make_preview_trace_file()
+
+        code, stdout, stderr = self.run_cli(
+            "preview-test", str(path), "--known-tools", "search"
+        )
+
+        self.assertEqual(code, 0)
+        self.assertIn("unknown-tool", stdout)
+        self.assertIn("KnownToolsInvariant", stdout)
+        self.assertIn("known_tools=frozenset({'search'})", stdout)
+        self.assertNotIn("delete", stdout)
+        self.assertNotIn("private-preview-path", stdout)
+        self.assertEqual(stderr, "")
 
     def test_preview_test_supports_tool_precedence_without_payload_or_writes(self) -> None:
         timestamp = datetime(2026, 12, 14, tzinfo=timezone.utc)
@@ -1130,6 +1146,55 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("unexpected-call", stdout)
         self.assertNotIn("private path", stdout)
         self.assertEqual(stderr, "")
+
+    def test_analyze_checks_explicit_known_tools_in_json_without_name_or_payload(self) -> None:
+        path = self.make_preview_trace_file()
+
+        default_code, default_stdout, default_stderr = self.run_cli(
+            "analyze", str(path), "--format", "json"
+        )
+        code, stdout, stderr = self.run_cli(
+            "analyze", str(path), "--known-tools", "search", "--format", "json"
+        )
+        result = json.loads(stdout)
+
+        self.assertEqual(default_code, 0)
+        self.assertEqual(json.loads(default_stdout)["finding_count"], 0)
+        self.assertEqual(default_stderr, "")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["finding_count"], 1)
+        self.assertEqual(result["findings"][0]["code"], "TOOL.UNKNOWN_NAME")
+        self.assertEqual(result["findings"][0]["rule_id"], "unknown-tool")
+        self.assertEqual(result["findings"][0]["severity"], "warning")
+        self.assertNotIn("delete", stdout)
+        self.assertNotIn("private-preview-path", stdout)
+        self.assertNotIn("private-preview-event", stdout)
+        self.assertEqual(stderr, "")
+
+    def test_report_accepts_known_tools_allowlist(self) -> None:
+        path = self.make_preview_trace_file()
+
+        code, stdout, stderr = self.run_cli(
+            "report", str(path), "--known-tools", "search", "--format", "json"
+        )
+        report = json.loads(stdout)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(report["finding_count"], 1)
+        self.assertEqual(report["findings"][0]["code"], "TOOL.UNKNOWN_NAME")
+        self.assertNotIn("delete", stdout)
+        self.assertNotIn("private-preview-path", stdout)
+        self.assertEqual(stderr, "")
+
+    def test_analyze_rejects_blank_known_tool_name_generically(self) -> None:
+        path = self.make_preview_trace_file()
+
+        code, stdout, stderr = self.run_cli("analyze", str(path), "--known-tools", "")
+
+        self.assertEqual(code, 64)
+        self.assertEqual(stdout, "")
+        self.assertIn("invalid --known-tools configuration", stderr)
+        self.assertNotIn("delete", stderr)
 
     def test_analyze_checks_tool_precedence_without_printing_payload(self) -> None:
         timestamp = datetime(2026, 12, 13, tzinfo=timezone.utc)

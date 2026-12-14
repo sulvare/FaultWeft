@@ -31,6 +31,8 @@ REPEATED_FAILED_TOOL_CALL_RULE_ID = "repeated-failed-tool-call"
 REPEATED_FAILED_TOOL_CALL_RULE_VERSION = 1
 DECLARED_TOOL_SEQUENCE_RULE_ID = "declared-tool-sequence"
 DECLARED_TOOL_SEQUENCE_RULE_VERSION = 1
+UNKNOWN_TOOL_RULE_ID = "unknown-tool"
+UNKNOWN_TOOL_RULE_VERSION = 1
 REQUIRED_TOOL_ARGUMENTS_RULE_ID = "required-tool-arguments"
 REQUIRED_TOOL_ARGUMENTS_RULE_VERSION = 1
 TOOL_ARGUMENT_TYPES_RULE_ID = "tool-argument-types"
@@ -96,6 +98,26 @@ class ToolSequenceInvariant:
         if any(not isinstance(tool, str) or not tool.strip() for tool in tools):
             raise ValueError("expected tool names must be non-empty strings")
         object.__setattr__(self, "expected_tools", tools)
+
+
+@dataclass(frozen=True, slots=True)
+class KnownToolsInvariant:
+    """Flag tool calls whose exact names are not in an explicit allowlist."""
+
+    invariant_id: str
+    known_tools: frozenset[str]
+
+    def __post_init__(self) -> None:
+        _validate_invariant_id(self.invariant_id)
+        if isinstance(self.known_tools, str):
+            raise ValueError("known_tools must be a collection of tool names")
+        try:
+            tools = frozenset(self.known_tools)
+        except TypeError as exc:
+            raise ValueError("known_tools must be a collection of tool names") from exc
+        if not tools or any(not isinstance(tool, str) or not tool.strip() for tool in tools):
+            raise ValueError("known_tools must contain non-empty tool names")
+        object.__setattr__(self, "known_tools", frozenset(tool.strip() for tool in tools))
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,6 +320,7 @@ class ToolResultStatusBeforeToolInvariant:
 
 TraceInvariant = (
     ToolSequenceInvariant
+    | KnownToolsInvariant
     | ToolArgumentsInvariant
     | ToolArgumentTypesInvariant
     | ToolPrecedenceInvariant
@@ -342,6 +365,7 @@ def analyze_trace(
             item,
             (
                 ToolSequenceInvariant,
+                KnownToolsInvariant,
                 ToolArgumentsInvariant,
                 ToolArgumentTypesInvariant,
                 ToolPrecedenceInvariant,
@@ -447,6 +471,7 @@ def analyze_trace(
                 )
     findings.extend(_repeated_failed_tool_findings(trace))
     findings.extend(_tool_sequence_findings(trace, selected_invariants))
+    findings.extend(_unknown_tool_findings(trace, selected_invariants))
     findings.extend(_tool_precedence_findings(trace, selected_invariants))
     findings.extend(_tool_argument_findings(trace, selected_invariants))
     findings.extend(_tool_argument_type_findings(trace, selected_invariants))
@@ -713,6 +738,45 @@ def _tool_sequence_findings(
                 ),
             )
         )
+    return findings
+
+
+def _unknown_tool_findings(
+    trace: Trace,
+    invariants: tuple[TraceInvariant, ...],
+) -> list[Finding]:
+    known_tools_invariants = tuple(
+        item for item in invariants if isinstance(item, KnownToolsInvariant)
+    )
+    findings: list[Finding] = []
+    for invariant in known_tools_invariants:
+        for event in trace.events:
+            if event.kind != EventKind.TOOL_CALL or not isinstance(event.payload, dict):
+                continue
+            tool_name = event.payload.get("name")
+            if not isinstance(tool_name, str) or not tool_name.strip():
+                continue
+            if tool_name in invariant.known_tools:
+                continue
+            findings.append(
+                _make_finding(
+                    run_id=trace.run_id,
+                    event=event,
+                    rule_id=UNKNOWN_TOOL_RULE_ID,
+                    rule_version=UNKNOWN_TOOL_RULE_VERSION,
+                    identity_key=invariant.invariant_id,
+                    category="tool_policy_violation",
+                    severity=FindingSeverity.WARNING,
+                    summary=(
+                        f"Tool call is outside known-tools invariant '{invariant.invariant_id}'."
+                    ),
+                    limitations=(
+                        "The rule compares exact top-level tool names only with the explicitly "
+                        "configured allowlist. It does not verify a framework registry or infer "
+                        "whether an unlisted tool is unsafe."
+                    ),
+                )
+            )
     return findings
 
 

@@ -8,6 +8,7 @@ from hashlib import sha256
 from faultweft.analysis import (
     EventEvidence,
     Finding,
+    KnownToolsInvariant,
     ToolArgumentRangesInvariant,
     ToolArgumentTypesInvariant,
     ToolArgumentValuesInvariant,
@@ -41,6 +42,10 @@ class RegressionTestPreview:
 
 
 _SUPPORTED_RULES: dict[type[TraceInvariant], tuple[str, str]] = {
+    KnownToolsInvariant: (
+        "unknown-tool",
+        "Rejects tool calls whose exact names are outside the configured allowlist.",
+    ),
     ToolSequenceInvariant: (
         "declared-tool-sequence",
         "Preserves the explicitly configured order of tool calls.",
@@ -172,7 +177,16 @@ def _render_test_source(
         f"        invariant_id={_string_literal(invariant_id)},",
     ]
 
-    if isinstance(invariant, ToolSequenceInvariant):
+    if isinstance(invariant, KnownToolsInvariant):
+        known_tools = "{" + ", ".join(_string_literal(tool) for tool in sorted(invariant.known_tools))
+        known_tools += "}"
+        lines.extend(
+            [
+                f"        known_tools=frozenset({known_tools}),",
+                "    )",
+            ]
+        )
+    elif isinstance(invariant, ToolSequenceInvariant):
         expected_tools = "(" + ", ".join(_string_literal(tool) for tool in invariant.expected_tools)
         if len(invariant.expected_tools) == 1:
             expected_tools += ","
