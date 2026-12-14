@@ -123,6 +123,7 @@ class TraceRecorder:
                 timestamp=self._clock(),
                 payload=copied_payload,
                 correlation_id=correlation_id,
+                trace_id=self._trace_id,
             )
         except _PayloadValidationError as exc:
             raise TraceFormatError(str(exc)) from exc
@@ -160,4 +161,9 @@ def _clone_event(event: AgentEvent) -> AgentEvent:
         payload=event.payload,
         event_id=event.event_id,
         correlation_id=event.correlation_id,
+        trace_id=event.trace_id,
+        source=event.source,
+        parent_event_id=event.parent_event_id,
+        duration_ms=event.duration_ms,
+        status=event.status,
     )

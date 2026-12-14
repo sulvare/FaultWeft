@@ -39,9 +39,13 @@ from faultweft.ingest.files import read_trace_file, write_trace_file
 from faultweft.ingest._file_reader import TraceFileError
 from faultweft.ingest.jsonl import (
     DEFAULT_MAX_TRACE_BYTES,
+    TraceJsonlError,
+    iter_trace_jsonl_lines,
     read_trace_jsonl_file,
     trace_from_jsonl,
+    trace_from_jsonl_lines,
     trace_to_jsonl,
+    write_trace_jsonl,
 )
 from faultweft.serialization import (
     SCHEMA_VERSION,
@@ -81,6 +85,7 @@ __all__ = [
     "Trace",
     "TraceFormatError",
     "TraceFileError",
+    "TraceJsonlError",
     "TraceAnalysisError",
     "ToolSequenceInvariant",
     "TraceRecorder",
@@ -97,9 +102,12 @@ __all__ = [
     "trace_from_dict",
     "trace_from_json",
     "trace_from_jsonl",
+    "trace_from_jsonl_lines",
     "trace_to_dict",
     "trace_to_json",
     "trace_to_jsonl",
+    "iter_trace_jsonl_lines",
+    "write_trace_jsonl",
     "read_trace_jsonl_file",
     "read_trace_file",
     "redact_trace",

@@ -3,28 +3,48 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import StrEnum
 from itertools import islice
 import json
 from math import isfinite
-from typing import Any, NoReturn, SupportsIndex, overload
+from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex, cast, overload
 from uuid import uuid4
+
+if TYPE_CHECKING:
+    from faultweft.redaction import RedactionPolicy
 
 MAX_EVENT_PAYLOAD_BYTES = 1024 * 1024
 MAX_EVENT_PAYLOAD_DEPTH = 64
 MAX_TRACE_EVENTS = 10_000
 MAX_TRACE_PAYLOAD_BYTES = 10 * 1024 * 1024
+TRACE_SCHEMA_VERSION = "1.0"
+_AUTO_TRACE_ID = object()
+
+
+def _auto_trace_id() -> str:
+    return cast(str, _AUTO_TRACE_ID)
 
 
 class EventKind(StrEnum):
     """Kinds of observable events emitted during an agent run."""
 
+    RUN_STARTED = "run_started"
+    MODEL_REQUEST = "model_request"
+    MODEL_RESPONSE = "model_response"
     AGENT_MESSAGE = "agent_message"
+    STATE_TRANSITION = "state_transition"
     TOOL_CALL = "tool_call"
     TOOL_RESULT = "tool_result"
     ERROR = "error"
+    EXCEPTION = "exception"
+    TIMEOUT = "timeout"
+    RETRY = "retry"
+    HUMAN_APPROVAL = "human_approval"
+    HUMAN_REJECTION = "human_rejection"
+    SIDE_EFFECT_INTENT = "side_effect_intent"
+    SIDE_EFFECT_OUTCOME = "side_effect_outcome"
     RUN_FINISHED = "run_finished"
 
 
@@ -284,6 +304,11 @@ class AgentEvent:
     payload: dict[str, Any] = field(default_factory=dict)
     event_id: str = field(default_factory=lambda: uuid4().hex)
     correlation_id: str | None = None
+    trace_id: str | None = None
+    source: str | None = None
+    parent_event_id: str | None = None
+    duration_ms: int | float | None = None
+    status: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, str) or not self.run_id.strip():
@@ -305,6 +330,28 @@ class AgentEvent:
             not isinstance(self.correlation_id, str) or not self.correlation_id.strip()
         ):
             raise ValueError("correlation_id must be a non-empty string when provided")
+        if self.trace_id is not None and (
+            not isinstance(self.trace_id, str) or not self.trace_id.strip()
+        ):
+            raise ValueError("trace_id must be a non-empty string when provided")
+        if self.source is not None and (
+            not isinstance(self.source, str) or not self.source.strip()
+        ):
+            raise ValueError("source must be a non-empty string when provided")
+        if self.parent_event_id is not None and (
+            not isinstance(self.parent_event_id, str) or not self.parent_event_id.strip()
+        ):
+            raise ValueError("parent_event_id must be a non-empty string when provided")
+        if self.duration_ms is not None and (
+            type(self.duration_ms) not in (int, float)
+            or not isfinite(self.duration_ms)
+            or self.duration_ms < 0
+        ):
+            raise ValueError("duration_ms must be a finite non-negative number when provided")
+        if self.status is not None and (
+            not isinstance(self.status, str) or not self.status.strip()
+        ):
+            raise ValueError("status must be a non-empty string when provided")
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,15 +360,21 @@ class Trace:
 
     run_id: str
     events: tuple[AgentEvent, ...]
-    trace_id: str = field(default_factory=lambda: uuid4().hex)
+    trace_id: str = field(default_factory=_auto_trace_id)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     metadata: dict[str, Any] = field(default_factory=dict)
+    schema_version: str = TRACE_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, str) or not self.run_id.strip():
             raise ValueError("run_id must be a non-empty string")
-        if not isinstance(self.trace_id, str) or not self.trace_id.strip():
+        automatic_trace_id = self.trace_id is _AUTO_TRACE_ID
+        if not automatic_trace_id and (
+            not isinstance(self.trace_id, str) or not self.trace_id.strip()
+        ):
             raise ValueError("trace_id must be a non-empty string")
+        if self.schema_version != TRACE_SCHEMA_VERSION:
+            raise ValueError(f"schema_version must be {TRACE_SCHEMA_VERSION!r}")
         if not isinstance(self.created_at, datetime):
             raise ValueError("created_at must be a datetime")
         if self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
@@ -342,6 +395,20 @@ class Trace:
             raise ValueError(f"trace exceeds the {MAX_TRACE_EVENTS}-event limit")
         if any(not isinstance(event, AgentEvent) for event in events):
             raise ValueError("events must contain only AgentEvent values")
+        if automatic_trace_id:
+            inherited_ids = {event.trace_id for event in events if event.trace_id is not None}
+            if len(inherited_ids) > 1:
+                raise ValueError("all events must belong to the same trace trace_id")
+            inherited_trace_id = next(iter(inherited_ids), uuid4().hex)
+            object.__setattr__(self, "trace_id", inherited_trace_id)
+        normalized_events: list[AgentEvent] = []
+        for event in events:
+            if event.trace_id is None:
+                event = replace(event, trace_id=self.trace_id)
+            elif event.trace_id != self.trace_id:
+                raise ValueError("all events must belong to the trace trace_id")
+            normalized_events.append(event)
+        events = tuple(normalized_events)
         object.__setattr__(self, "events", events)
 
         previous_step = -1
@@ -353,6 +420,8 @@ class Trace:
                 raise ValueError("event step_index values must be strictly increasing")
             if event.event_id in event_ids:
                 raise ValueError("event_id values must be unique within a trace")
+            if event.parent_event_id is not None and event.parent_event_id not in event_ids:
+                raise ValueError("parent_event_id must reference an earlier event in the trace")
             total_payload_bytes += _compact_json_payload_size(event.payload)
             if total_payload_bytes > MAX_TRACE_PAYLOAD_BYTES:
                 raise ValueError(
@@ -360,3 +429,16 @@ class Trace:
                 )
             previous_step = event.step_index
             event_ids.add(event.event_id)
+
+    def to_dict(self, *, policy: RedactionPolicy | None = None) -> dict[str, Any]:
+        """Return the versioned, redacted wire representation of this trace."""
+        from faultweft.serialization import trace_to_dict
+
+        return trace_to_dict(self, policy=policy)
+
+    @classmethod
+    def from_dict(cls, data: object) -> Trace:
+        """Validate and migrate a supported wire representation to the current model."""
+        from faultweft.serialization import trace_from_dict
+
+        return trace_from_dict(data)

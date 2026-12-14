@@ -19,17 +19,37 @@ from faultweft.models import (
     AgentEvent,
     EventKind,
     Trace,
+    TRACE_SCHEMA_VERSION,
     _PayloadValidationError,
     _copy_json_payload,
 )
 
-SCHEMA_VERSION = 3
-SUPPORTED_SCHEMA_VERSIONS = frozenset({1, 2, 3})
+SCHEMA_VERSION = TRACE_SCHEMA_VERSION
+LEGACY_SCHEMA_VERSIONS = frozenset({1, 2, 3})
+SUPPORTED_SCHEMA_VERSIONS = LEGACY_SCHEMA_VERSIONS | {SCHEMA_VERSION}
+LEGACY_EVENT_KINDS = frozenset(
+    {
+        EventKind.AGENT_MESSAGE,
+        EventKind.TOOL_CALL,
+        EventKind.TOOL_RESULT,
+        EventKind.ERROR,
+        EventKind.RUN_FINISHED,
+    }
+)
 
 _TRACE_FIELDS_V1_V2 = {"schema_version", "run_id", "events"}
 _TRACE_FIELDS_V3 = _TRACE_FIELDS_V1_V2 | {"trace_id", "created_at", "metadata"}
+_TRACE_FIELDS_V1_0 = _TRACE_FIELDS_V3
 _EVENT_FIELDS_V1 = {"run_id", "step_index", "kind", "timestamp", "payload"}
 _EVENT_FIELDS = _EVENT_FIELDS_V1 | {"event_id", "correlation_id"}
+_EVENT_FIELDS_V1_0_REQUIRED = _EVENT_FIELDS_V1 | {"event_id", "trace_id"}
+_EVENT_FIELDS_V1_0_OPTIONAL = {
+    "correlation_id",
+    "source",
+    "parent_event_id",
+    "duration_ms",
+    "status",
+}
 
 
 class TraceFormatError(ValueError):
@@ -58,6 +78,11 @@ def _trace_to_dict_unredacted(trace: Trace) -> dict[str, Any]:
                 "payload": payload,
                 "event_id": event.event_id,
                 "correlation_id": event.correlation_id,
+                "trace_id": event.trace_id,
+                "source": event.source,
+                "parent_event_id": event.parent_event_id,
+                "duration_ms": event.duration_ms,
+                "status": event.status,
             }
         )
 
@@ -114,20 +139,41 @@ def trace_from_dict(data: object) -> Trace:
         raise TraceFormatError("trace must be an object")
 
     version = data.get("schema_version")
-    if type(version) is not int:
-        raise TraceFormatError("schema_version must be an integer")
+    supported_type = type(version) is int or isinstance(version, str)
+    if not supported_type:
+        raise TraceFormatError("schema_version must be an integer or string")
     if version not in SUPPORTED_SCHEMA_VERSIONS:
         raise TraceFormatError(
             f"unsupported schema_version {version}; supported versions are "
             f"{_supported_schema_versions_text()}"
         )
 
-    fields = _TRACE_FIELDS_V3 if version == 3 else _TRACE_FIELDS_V1_V2
+    fields = (
+        _TRACE_FIELDS_V1_0
+        if version == SCHEMA_VERSION
+        else _TRACE_FIELDS_V3
+        if version == 3
+        else _TRACE_FIELDS_V1_V2
+    )
     data = _expect_fields(data, fields, "trace")
 
     run_id = data["run_id"]
     if not isinstance(run_id, str) or not run_id.strip():
         raise TraceFormatError("run_id must be a non-empty string")
+
+    has_trace_envelope = version == 3 or version == SCHEMA_VERSION
+    if has_trace_envelope:
+        trace_id = data["trace_id"]
+        if not isinstance(trace_id, str) or not trace_id.strip():
+            raise TraceFormatError("trace.trace_id must be a non-empty string")
+        created_at = _parse_timestamp(data["created_at"], "trace.created_at")
+        metadata = data["metadata"]
+        if not isinstance(metadata, dict):
+            raise TraceFormatError("trace.metadata must be an object")
+    else:
+        trace_id = None
+        created_at = None
+        metadata = None
 
     raw_events = data["events"]
     if not isinstance(raw_events, list):
@@ -138,100 +184,32 @@ def trace_from_dict(data: object) -> Trace:
     events: list[AgentEvent] = []
     previous_step = -1
     event_ids: set[str] = set()
-    event_fields = _EVENT_FIELDS_V1 if version == 1 else _EVENT_FIELDS
     for index, raw_event in enumerate(raw_events):
-        path = f"events[{index}]"
-        raw_event = _expect_fields(raw_event, event_fields, path)
-
-        event_run_id = raw_event["run_id"]
-        if not isinstance(event_run_id, str) or not event_run_id.strip():
-            raise TraceFormatError(f"{path}.run_id must be a non-empty string")
-        if event_run_id != run_id:
-            raise TraceFormatError(f"{path}.run_id must match trace.run_id")
-
-        step_index = raw_event["step_index"]
-        if type(step_index) is not int or step_index < 0:
-            raise TraceFormatError(f"{path}.step_index must be a non-negative integer")
-        if step_index <= previous_step:
-            raise TraceFormatError(f"{path}.step_index values must be strictly increasing")
-        previous_step = step_index
-
-        raw_kind = raw_event["kind"]
-        if not isinstance(raw_kind, str):
-            raise TraceFormatError(f"{path}.kind must be a string")
-        try:
-            kind = EventKind(raw_kind)
-        except ValueError as exc:
-            raise TraceFormatError(f"{path}.kind has an unknown value") from exc
-
-        raw_timestamp = raw_event["timestamp"]
-        if not isinstance(raw_timestamp, str):
-            raise TraceFormatError(f"{path}.timestamp must be an ISO 8601 string")
-        timestamp_text = (
-            raw_timestamp[:-1] + "+00:00" if raw_timestamp.endswith("Z") else raw_timestamp
+        event, previous_step = _parse_event(
+            raw_event,
+            version=version,
+            run_id=run_id,
+            trace_id=trace_id,
+            index=index,
+            previous_step=previous_step,
+            event_ids=event_ids,
         )
-        try:
-            timestamp = datetime.fromisoformat(timestamp_text)
-        except ValueError as exc:
-            raise TraceFormatError(f"{path}.timestamp is not a valid ISO 8601 timestamp") from exc
-        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
-            raise TraceFormatError(f"{path}.timestamp must include a timezone")
-
-        payload = raw_event["payload"]
-        if not isinstance(payload, dict):
-            raise TraceFormatError(f"{path}.payload must be an object")
-
-        event_id: str
-        correlation_id: str | None = None
-        if version >= 2:
-            raw_event_id = raw_event["event_id"]
-            if not isinstance(raw_event_id, str) or not raw_event_id.strip():
-                raise TraceFormatError(f"{path}.event_id must be a non-empty string")
-            raw_correlation_id = raw_event["correlation_id"]
-            if raw_correlation_id is not None and (
-                not isinstance(raw_correlation_id, str) or not raw_correlation_id.strip()
-            ):
-                raise TraceFormatError(f"{path}.correlation_id must be a non-empty string or null")
-            event_id = raw_event_id
-            correlation_id = raw_correlation_id
-        else:
-            event_id = uuid5(
-                NAMESPACE_URL,
-                f"faultweft:trace-v1:{run_id}:{step_index}",
-            ).hex
-
-        try:
-            event = AgentEvent(
-                run_id=event_run_id,
-                step_index=step_index,
-                kind=kind,
-                timestamp=timestamp,
-                payload=payload,
-                event_id=event_id,
-                correlation_id=correlation_id,
-            )
-        except _PayloadValidationError as exc:
-            raise TraceFormatError(f"{path}.payload {exc}") from exc
-        if event.event_id in event_ids:
-            raise TraceFormatError(f"{path}.event_id must be unique within the trace")
-        event_ids.add(event.event_id)
         events.append(event)
 
-    if version == 3:
-        trace_id = data["trace_id"]
-        if not isinstance(trace_id, str) or not trace_id.strip():
-            raise TraceFormatError("trace.trace_id must be a non-empty string")
-        created_at = _parse_timestamp(data["created_at"], "trace.created_at")
-        metadata = data["metadata"]
-        if not isinstance(metadata, dict):
-            raise TraceFormatError("trace.metadata must be an object")
-    else:
+    if not has_trace_envelope:
         # Legacy formats did not carry a trace identity or creation time. Use
         # repeatable content-derived values so distinct old traces do not share
         # an ID merely because their producer reused run_id.
         trace_id = _legacy_trace_id(run_id, events)
         created_at = events[0].timestamp
         metadata = {}
+
+    if (
+        not isinstance(trace_id, str)
+        or not isinstance(created_at, datetime)
+        or not isinstance(metadata, dict)
+    ):
+        raise TraceFormatError("trace is missing required envelope fields")
 
     try:
         return Trace(
@@ -240,11 +218,119 @@ def trace_from_dict(data: object) -> Trace:
             trace_id=trace_id,
             created_at=created_at,
             metadata=metadata,
+            schema_version=SCHEMA_VERSION,
         )
     except _PayloadValidationError as exc:
         raise TraceFormatError(f"trace.metadata {exc}") from exc
     except ValueError as exc:
         raise TraceFormatError(f"trace is invalid: {exc}") from exc
+
+
+def _parse_event(
+    raw_event: object,
+    *,
+    version: int | str,
+    run_id: str,
+    trace_id: str | None,
+    index: int,
+    previous_step: int,
+    event_ids: set[str],
+) -> tuple[AgentEvent, int]:
+    path = f"events[{index}]"
+    if version == SCHEMA_VERSION:
+        raw_event = _expect_optional_fields(
+            raw_event,
+            _EVENT_FIELDS_V1_0_REQUIRED,
+            _EVENT_FIELDS_V1_0_OPTIONAL,
+            path,
+        )
+    else:
+        expected_fields = _EVENT_FIELDS_V1 if version == 1 else _EVENT_FIELDS
+        raw_event = _expect_fields(raw_event, expected_fields, path)
+
+    event_run_id = raw_event["run_id"]
+    if not isinstance(event_run_id, str) or not event_run_id.strip():
+        raise TraceFormatError(f"{path}.run_id must be a non-empty string")
+    if event_run_id != run_id:
+        raise TraceFormatError(f"{path}.run_id must match trace.run_id")
+
+    step_index = raw_event["step_index"]
+    if type(step_index) is not int or step_index < 0:
+        raise TraceFormatError(f"{path}.step_index must be a non-negative integer")
+    if step_index <= previous_step:
+        raise TraceFormatError(f"{path}.step_index values must be strictly increasing")
+
+    raw_kind = raw_event["kind"]
+    if not isinstance(raw_kind, str):
+        raise TraceFormatError(f"{path}.kind must be a string")
+    try:
+        kind = EventKind(raw_kind)
+    except ValueError as exc:
+        raise TraceFormatError(f"{path}.kind has an unknown value") from exc
+    if version in LEGACY_SCHEMA_VERSIONS and kind not in LEGACY_EVENT_KINDS:
+        raise TraceFormatError(f"{path}.kind has an unknown value for schema {version}")
+
+    timestamp = _parse_timestamp(raw_event["timestamp"], f"{path}.timestamp")
+    payload = raw_event["payload"]
+    if not isinstance(payload, dict):
+        raise TraceFormatError(f"{path}.payload must be an object")
+
+    if version == 1:
+        event_id = uuid5(
+            NAMESPACE_URL,
+            f"faultweft:trace-v1:{run_id}:{step_index}",
+        ).hex
+        correlation_id = None
+    else:
+        event_id = raw_event["event_id"]
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise TraceFormatError(f"{path}.event_id must be a non-empty string")
+        correlation_id = raw_event.get("correlation_id")
+        if correlation_id is not None and (
+            not isinstance(correlation_id, str) or not correlation_id.strip()
+        ):
+            raise TraceFormatError(f"{path}.correlation_id must be a non-empty string or null")
+
+    event_trace_id = trace_id
+    source = None
+    parent_event_id = None
+    duration_ms = None
+    status = None
+    if version == SCHEMA_VERSION:
+        event_trace_id = raw_event["trace_id"]
+        if not isinstance(event_trace_id, str) or not event_trace_id.strip():
+            raise TraceFormatError(f"{path}.trace_id must be a non-empty string")
+        if event_trace_id != trace_id:
+            raise TraceFormatError(f"{path}.trace_id must match trace.trace_id")
+        source = raw_event.get("source")
+        parent_event_id = raw_event.get("parent_event_id")
+        duration_ms = raw_event.get("duration_ms")
+        status = raw_event.get("status")
+
+    try:
+        event = AgentEvent(
+            run_id=event_run_id,
+            step_index=step_index,
+            kind=kind,
+            timestamp=timestamp,
+            payload=payload,
+            event_id=event_id,
+            correlation_id=correlation_id,
+            trace_id=event_trace_id,
+            source=source,
+            parent_event_id=parent_event_id,
+            duration_ms=duration_ms,
+            status=status,
+        )
+    except _PayloadValidationError as exc:
+        raise TraceFormatError(f"{path}.payload {exc}") from exc
+    except ValueError as exc:
+        raise TraceFormatError(f"{path} is invalid: {exc}") from exc
+
+    if event.event_id in event_ids:
+        raise TraceFormatError(f"{path}.event_id must be unique within the trace")
+    event_ids.add(event.event_id)
+    return event, step_index
 
 
 def trace_from_json(text: str) -> Trace:
@@ -279,7 +365,29 @@ def _expect_fields(value: object, expected: set[str], path: str) -> dict[str, An
     unknown = actual - expected
     missing = expected - actual
     if unknown:
-        raise TraceFormatError(f"{path} has an unknown field")
+        field = sorted(unknown)[0]
+        raise TraceFormatError(f"{path} has an unknown field {field!r}")
+    if missing:
+        field = sorted(missing)[0]
+        raise TraceFormatError(f"{path} is missing required field {field!r}")
+    return value
+
+
+def _expect_optional_fields(
+    value: object,
+    required: set[str],
+    optional: set[str],
+    path: str,
+) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise TraceFormatError(f"{path} must be an object")
+
+    actual = set(value)
+    unknown = actual - required - optional
+    missing = required - actual
+    if unknown:
+        field = sorted(unknown)[0]
+        raise TraceFormatError(f"{path} has an unknown field {field!r}")
     if missing:
         field = sorted(missing)[0]
         raise TraceFormatError(f"{path} is missing required field {field!r}")
@@ -288,7 +396,13 @@ def _expect_fields(value: object, expected: set[str], path: str) -> dict[str, An
 
 def _supported_schema_versions_text() -> str:
     """Return the explicitly supported schema versions for error messages."""
-    return ", ".join(str(version) for version in sorted(SUPPORTED_SCHEMA_VERSIONS))
+    return ", ".join(
+        str(version)
+        for version in sorted(
+            SUPPORTED_SCHEMA_VERSIONS,
+            key=lambda version: (isinstance(version, str), str(version)),
+        )
+    )
 
 
 def _parse_timestamp(value: object, path: str) -> datetime:
@@ -332,7 +446,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
-            raise TraceFormatError("JSON object contains a duplicate key")
+            raise TraceFormatError(f"JSON object contains a duplicate key {key!r}")
         result[key] = value
     return result
 

@@ -138,13 +138,23 @@ def _redact_structural_identifiers(
     """Pseudonymize IDs while keeping a trace structurally valid and linked."""
     safe_run_id = f"{replacement}:run"
     data["run_id"] = safe_run_id
+    safe_trace_id = f"{replacement}:trace"
     if "trace_id" in data:
-        data["trace_id"] = f"{replacement}:trace"
+        data["trace_id"] = safe_trace_id
+
+    safe_event_ids: dict[str, str] = {}
+    for event in data["events"]:
+        safe_event_ids[event["event_id"]] = f"{replacement}:event:{event['step_index']}"
 
     correlation_ids: dict[str, str] = {}
-    for index, event in enumerate(data["events"], start=1):
+    for event in data["events"]:
         event["run_id"] = safe_run_id
-        event["event_id"] = f"{replacement}:event:{event['step_index']}"
+        event["trace_id"] = safe_trace_id
+        original_event_id = event["event_id"]
+        event["event_id"] = safe_event_ids[original_event_id]
+        parent_event_id = event.get("parent_event_id")
+        if parent_event_id is not None:
+            event["parent_event_id"] = safe_event_ids[parent_event_id]
         correlation_id = event.get("correlation_id")
         if correlation_id is not None:
             if correlation_id not in correlation_ids:
