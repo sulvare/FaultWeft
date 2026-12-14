@@ -627,9 +627,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             known_tools = _known_tools_invariant(args.known_tools)
         except ValueError:
             return _emit_argument_error("invalid --known-tools configuration", args.output_format)
-        invariants = (known_tools,) if known_tools is not None else ()
+        report_invariants = (known_tools,) if known_tools is not None else ()
         try:
-            findings = analyze_trace(trace, invariants=invariants)
+            findings = analyze_trace(trace, invariants=report_invariants)
             source_lines = _source_event_lines(args.trace_file, trace)
             _, output = _bounded_report(
                 trace,
