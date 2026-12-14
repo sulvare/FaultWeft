@@ -26,6 +26,7 @@ from faultweft.analysis import (
     TraceInvariant,
     analyze_trace,
 )
+from faultweft.comparison import ReplayComparison, ReplayComparisonError, compare_traces
 from faultweft.ingest._file_reader import TraceFileError
 from faultweft.ingest.files import read_trace_file, write_trace_file
 from faultweft.models import EventKind, Trace
@@ -410,10 +411,71 @@ def _bounded_report(
     return report, output
 
 
+def _bounded_comparison(comparison: ReplayComparison, output_format: str) -> str:
+    """Format a privacy-safe comparison report within the CLI output limit."""
+    data = comparison.to_dict()
+    if output_format == "json":
+        report = {
+            **data,
+            "differences": [],
+            "issues": [],
+            "truncated": False,
+            "max_output_bytes": MAX_REPORT_BYTES,
+        }
+        selected_size = len(_json_text(report).encode("utf-8"))
+        stopped = False
+        for key in ("differences", "issues"):
+            for item in data[key]:
+                item_size = len(
+                    json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                )
+                delta = item_size + (1 if report[key] else 0)
+                if selected_size + delta > MAX_REPORT_BYTES:
+                    stopped = True
+                    break
+                report[key].append(item)
+                selected_size += delta
+            if stopped:
+                break
+        report["truncated"] = stopped
+        return _json_text(report)
+
+    lines = [
+        f"Replay comparison: {data['status']}",
+        f"Differences: {data['difference_count']}",
+        f"Incomplete trace conditions: {data['issue_count']}",
+    ]
+    detail_lines = [
+        f"  {item['category']} (baseline step {item['baseline_step_index']}, "
+        f"candidate step {item['candidate_step_index']})"
+        for item in data["differences"]
+    ]
+    detail_lines.extend(
+        f"  incomplete {item['side']}: {item['code']} (step {item['step_index']})"
+        for item in data["issues"]
+    )
+    output = "\n".join(lines) + "\n"
+    selected_size = len(output.encode("utf-8"))
+    for detail in detail_lines:
+        block = detail + "\n"
+        block_size = len(block.encode("utf-8"))
+        if selected_size + block_size > MAX_REPORT_BYTES:
+            output += f"Output truncated at {MAX_REPORT_BYTES} bytes.\n"
+            break
+        output += block
+        selected_size += block_size
+    if len(output.encode("utf-8")) > MAX_REPORT_BYTES:
+        return (
+            f"Replay comparison: {data['status']}\n"
+            f"Output truncated at {MAX_REPORT_BYTES} bytes.\n"
+        )
+    return output
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _FaultWeftArgumentParser(
         prog="faultweft",
-        description="Validate, inspect, analyze, and sanitize local AI-agent traces.",
+        description="Validate, inspect, analyze, compare, and sanitize local AI-agent traces.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -493,6 +555,20 @@ def _build_parser() -> argparse.ArgumentParser:
                 metavar="TOOL_A:STATUS:TOOL_B",
                 help="require a correlated TOOL_A result with STATUS before each TOOL_B call",
             )
+
+    compare = commands.add_parser(
+        "compare",
+        help="compare replay behavior in two local traces",
+    )
+    compare.add_argument("baseline_file", help="baseline .json or .jsonl trace")
+    compare.add_argument("candidate_file", help="candidate .json or .jsonl trace")
+    compare.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        dest="output_format",
+        help="choose human-readable text or machine-readable JSON",
+    )
 
     report = commands.add_parser("report", help="create a bounded trace and findings report")
     report.add_argument("trace_file", help="path to a .json or .jsonl trace")
@@ -593,6 +669,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(argv) if argv is not None else sys.argv[1:]
     _PARSER_ERROR_FORMAT = _requested_format(arguments)
     args = _build_parser().parse_args(arguments)
+
+    if args.command == "compare":
+        traces: list[Trace] = []
+        for path in (args.baseline_file, args.candidate_file):
+            try:
+                traces.append(read_trace_file(path))
+            except (TraceFileError, TraceFormatError) as exc:
+                return _emit_trace_error(exc, args.output_format)
+        try:
+            comparison = compare_traces(traces[0], traces[1])
+        except ReplayComparisonError:
+            return _emit_error(
+                "Trace comparison could not be completed",
+                output_format=args.output_format,
+                code="COMPARE.INVALID_TRACE",
+                exit_code=EXIT_VALIDATION_ERROR,
+            )
+        print(_bounded_comparison(comparison, args.output_format), end="")
+        return EXIT_SUCCESS
 
     try:
         trace = read_trace_file(args.trace_file)
