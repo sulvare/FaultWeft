@@ -449,9 +449,10 @@ Mitigations:
 
 Maintain:
 - `README.md`: concise product overview and quick start;
-- `docs/ARCHITECTURE.md`: modules, boundaries, event flow, trust boundaries;
+- `ARCHITECTURE.md`: modules, boundaries, event flow, trust boundaries;
+- `PROGRESS.md`: dated record of completed work and actual verification results;
 - `docs/OPEN_SOURCE_AUDIT.md`: evidence-based candidate audit and direct links;
-- `docs/ROADMAP.md`: milestones and status;
+- `DEVELOPMENT_ROADMAP.md`: the single current milestone and task status source;
 - `docs/SECURITY.md`: threat model, data handling, safe execution;
 - `docs/CHATGPT_MCP.md`: only verified setup instructions and limitations;
 - `docs/DEVELOPMENT.md`: contributor setup and test commands.
@@ -469,15 +470,9 @@ A milestone is done only when:
 - security implications are considered;
 - user-facing behavior is reproducible from documented steps.
 
-## 15. Immediate next task for Codex
+## 15. Current implementation status
 
-Do not start by implementing every roadmap item. First:
-1. inspect the repository tree and all existing files;
-2. run the current test suite and report actual results;
-3. identify gaps between current code and this specification;
-4. propose a small ordered implementation plan for Phase 1;
-5. implement the first complete, tested vertical slice: versioned trace serialization/deserialization plus CLI validation/inspection, unless repository inspection reveals a more urgent correctness issue;
-6. update documentation and tests;
+The original bootstrap checklist above has been completed and is retained as product context, not as the current task list. Use the root [DEVELOPMENT_ROADMAP.md](../DEVELOPMENT_ROADMAP.md) for current priorities and [PROGRESS.md](../PROGRESS.md) for completed work and verified results. Implement work in small, reviewable steps; add tests for behavior changes and run the relevant checks before marking an item done.
 7. report exact files changed, commands run, test results, and remaining limitations.
 
 Do not make the repository public, publish packages, register domains, deploy hosted services, change repository visibility, or send trace data externally without explicit authorization.

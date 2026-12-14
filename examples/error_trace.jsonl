@@ -1,0 +1,2 @@
+{"record_type":"trace","run_id":"error-demo","schema_version":2}
+{"correlation_id":null,"event_id":"evt-error-demo-0","kind":"error","payload":{"message":"Synthetic failure used to demonstrate the explicit error detector."},"record_type":"event","run_id":"error-demo","step_index":0,"timestamp":"2026-12-13T12:01:00+03:00"}

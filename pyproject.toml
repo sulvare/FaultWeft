@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,12 +8,22 @@ version = "0.1.0"
 description = "A local-first toolkit for debugging AI-agent traces and preventing recurring failures."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Proprietary - no license selected yet" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "FaultWeft contributors" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
 dependencies = []
 
+[project.scripts]
+faultweft = "faultweft.cli:main"
+
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff>=0.14", "mypy>=1.18"]
+langchain = ["langchain-core>=1.9.4,<2.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -21,3 +31,22 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "src"
+files = ["src"]
+strict = true
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = ["langchain_core", "langchain_core.*"]
+ignore_missing_imports = true

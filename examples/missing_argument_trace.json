@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "run_id": "argument-demo",
+  "events": [
+    {
+      "run_id": "argument-demo",
+      "event_id": "evt-search-call",
+      "correlation_id": null,
+      "step_index": 0,
+      "kind": "tool_call",
+      "timestamp": "2026-12-13T12:05:00+03:00",
+      "payload": {
+        "name": "search",
+        "arguments": {"page": 1}
+      }
+    }
+  ]
+}

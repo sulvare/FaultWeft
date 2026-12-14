@@ -1,0 +1,5 @@
+{"record_type":"trace","run_id":"demo-001","schema_version":2}
+{"correlation_id":null,"event_id":"evt-demo-001-0","kind":"agent_message","payload":{"text":"Проверяю вымышленные данные."},"record_type":"event","run_id":"demo-001","step_index":0,"timestamp":"2026-12-13T12:00:00+03:00"}
+{"correlation_id":"tool-interaction-001","event_id":"evt-demo-001-1","kind":"tool_call","payload":{"arguments":{"query":"FaultWeft demo"},"name":"search"},"record_type":"event","run_id":"demo-001","step_index":1,"timestamp":"2026-12-13T12:00:01+03:00"}
+{"correlation_id":"tool-interaction-001","event_id":"evt-demo-001-2","kind":"tool_result","payload":{"name":"search","status":"ok","text":"Синтетический результат."},"record_type":"event","run_id":"demo-001","step_index":2,"timestamp":"2026-12-13T12:00:02+03:00"}
+{"correlation_id":null,"event_id":"evt-demo-001-3","kind":"run_finished","payload":{},"record_type":"event","run_id":"demo-001","step_index":3,"timestamp":"2026-12-13T12:00:03+03:00"}

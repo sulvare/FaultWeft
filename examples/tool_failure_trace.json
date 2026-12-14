@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "run_id": "tool-failure-demo",
+  "events": [
+    {
+      "run_id": "tool-failure-demo",
+      "event_id": "evt-tool-failure-0",
+      "correlation_id": null,
+      "step_index": 0,
+      "kind": "tool_result",
+      "timestamp": "2026-12-13T12:02:00+03:00",
+      "payload": {
+        "name": "search",
+        "status": "failed",
+        "output": "Synthetic failure."
+      }
+    }
+  ]
+}

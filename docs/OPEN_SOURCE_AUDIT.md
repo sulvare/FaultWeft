@@ -196,6 +196,15 @@ For the next audit pass, compare these small projects side by side rather than a
 
 Select at most one or two focused components per subsystem. Prefer implementing a clean FaultWeft adapter over importing a competing product's whole architecture.
 
+## 9. Implementation update — LangChain Core (2026-12-14)
+
+- Decision: use `langchain-core` as an optional API dependency for the first concrete agent-framework adapter; do not copy upstream source code.
+- Version checked: 1.9.4 on PyPI, released 2026-12-10; license reported as MIT. The package requires Python 3.11 or newer. See [the exact PyPI release](https://pypi.org/project/langchain-core/1.9.4/) and [upstream core license](https://github.com/langchain-ai/langchain/blob/master/libs/core/LICENSE).
+- Integration scope: callback capture and response replay for explicitly registered LangChain Core `StructuredTool` instances. No model provider, prompts, or automatic agent discovery are included.
+- Package declaration: optional `langchain` extra in `pyproject.toml`, with `langchain-core>=1.9.4,<2.0`.
+- Source provenance: no LangChain implementation code was copied; the adapter is authored in `src/faultweft/integrations/langchain.py`. See the dependency and test record in `docs/THIRD_PARTY_COMPONENTS.md`.
+- Limits: the adapter records raw callback arguments and JSON results in memory without automatic redaction; user tool/model functions may access the network. Replay advertises the original JSON schema but exact-matches recorded inputs without running Pydantic validators or source functions. The synchronous path is covered; asynchronous behavior is not specifically verified.
+
 ## 8. New low-star, unlicensed discovery candidates (checked 2026-12-13)
 
 These repositories are added because their problem areas overlap with FaultWeft and their GitHub star counts are currently small. Counts are a dated snapshot, not a quality score. The GitHub API reported no license metadata, and their root directories had no top-level `LICENSE` file at the time of checking. This does not prove every file is unlicensed, so re-check nested files and repository history.
