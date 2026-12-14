@@ -17,11 +17,13 @@
 - `python -m unittest tests.test_cli tests.test_regression` — 68 тестов прошли.
 - Полный доступный unittest-набор — 289 тестов прошли, 3 пропущены; `test_langchain_adapter.py` исключён из локального запуска из-за отсутствующего pytest.
 - `python -m compileall -q src tests`, `python examples/end_to_end_synthetic.py` и `git diff --check` прошли.
-- Ruff и mypy локально отсутствуют; GitHub CI ещё не запускался для этого этапа.
+- Ruff, форматирование, mypy, тесты и wheel-сборка прошли в GitHub CI на Python 3.11 и 3.12; CLI-проверки Windows прошли.
+- В CI macOS job пока остаётся в очереди; её результат ещё не подтверждён.
 
 **Осталось**
 
-- Опубликовать отдельную ветку/черновой PR и проверить GitHub CI, включая Windows/macOS.
+- Ветка `codex/analyzer-p4-p6-20261215` опубликована; открыт черновой PR #7 поверх PR #6.
+- Для последнего проверенного commit `a9d4abc0eb12676b28a301f71b8e05e5f6f29b53` GitHub Actions run #39 прошёл на Linux Python 3.11/3.12 и Windows; macOS job всё ещё в очереди.
 
 ## 2026-12-15 — Повторная проверка GitHub CI
 
