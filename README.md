@@ -59,7 +59,7 @@ Do not commit API keys, credentials, private customer data, or raw production tr
 
 ## License
 
-No license has been selected yet. Until one is added, normal copyright restrictions apply.
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details.
 
 ## Project documentation
 
