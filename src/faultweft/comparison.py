@@ -271,7 +271,7 @@ def _compare_interactions(
         candidate_position = added_positions.get(item.signature, 0)
         if candidate_position >= len(candidates):
             continue
-        added_index, candidate = candidates[candidate_position]
+        added_index, candidate_item = candidates[candidate_position]
         added_positions[item.signature] = candidate_position + 1
         moved_removed.add(removed_index)
         moved_added.add(added_index)
@@ -279,7 +279,7 @@ def _compare_interactions(
             ReplayDifference(
                 DifferenceKind.TOOL_CALL_ORDER_CHANGED,
                 item.call.step_index,
-                candidate.call.step_index,
+                candidate_item.call.step_index,
             )
         )
 
@@ -375,4 +375,4 @@ def _strict_json_equal(left: Any, right: Any) -> bool:
         return len(left) == len(right) and all(
             _strict_json_equal(left_item, right_item) for left_item, right_item in zip(left, right)
         )
-    return left == right
+    return bool(left == right)
