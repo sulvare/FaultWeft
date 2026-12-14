@@ -465,7 +465,9 @@ def _bounded_comparison(comparison: ReplayComparison, output_format: str) -> str
         output += block
         selected_size += block_size
     if len(output.encode("utf-8")) > MAX_REPORT_BYTES:
-        return f"Replay comparison: {data['status']}\nOutput truncated at {MAX_REPORT_BYTES} bytes.\n"
+        return (
+            f"Replay comparison: {data['status']}\nOutput truncated at {MAX_REPORT_BYTES} bytes.\n"
+        )
     return output
 
 
