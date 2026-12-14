@@ -27,7 +27,7 @@ FaultWeft is being built around a small feedback loop:
 
 ## Current scope
 
-The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names in event payloads and trace metadata and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes version 3 and reads versions 1, 2, and 3. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, and previews pytest skeletons for supported structural invariants.
+The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names in event payloads and trace metadata and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `"1.0"` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, and previews pytest skeletons for supported structural invariants.
 
 ```python
 from faultweft import EventKind, TraceRecorder, write_trace_file
@@ -251,6 +251,6 @@ Copyright 2026 FaultWeft contributors. Unless a file or component states otherwi
 - [Development instructions](docs/DEVELOPMENT.md)
 - [Open-source component research and GitHub links](docs/OPEN_SOURCE_AUDIT.md)
 - [Code source map](docs/CODEX_SOURCE_MAP.md)
-- [Trace format (version 3; reads versions 1 and 2)](docs/TRACE_FORMAT.md)
+- [Trace format (schema 1.0; reads legacy versions 1–3)](docs/TRACE_FORMAT.md)
 - [Deterministic analysis](docs/ANALYSIS.md)
 - [Third-party code and license provenance ledger](docs/THIRD_PARTY_COMPONENTS.md)

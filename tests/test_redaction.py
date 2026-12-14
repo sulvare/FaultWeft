@@ -28,15 +28,17 @@ def make_trace(payload: dict[str, object]) -> Trace:
 
 class RedactionTests(unittest.TestCase):
     def test_redacts_metadata_and_payload_without_mutating_original(self) -> None:
+        source_trace = make_trace(
+            {
+                "token": "payload-secret",
+                "OPENAI_API_KEY": "openai-payload-secret",
+                "AWS_SECRET_ACCESS_KEY": "aws-payload-secret",
+            }
+        )
         trace = Trace(
             run_id="redaction-run",
-            events=make_trace(
-                {
-                    "token": "payload-secret",
-                    "OPENAI_API_KEY": "openai-payload-secret",
-                    "AWS_SECRET_ACCESS_KEY": "aws-payload-secret",
-                }
-            ).events,
+            events=source_trace.events,
+            trace_id=source_trace.trace_id,
             metadata={
                 "config": {"api_key": "metadata-secret", "label": "local"},
                 "OPENAI_API_KEY": "openai-metadata-secret",

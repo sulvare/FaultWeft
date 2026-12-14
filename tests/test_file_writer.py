@@ -8,6 +8,7 @@ from unittest.mock import patch
 from faultweft import AgentEvent, EventKind, RedactionPolicy, Trace, write_trace_file
 from faultweft.ingest._file_reader import TraceFileError
 from faultweft.ingest.files import read_trace_file
+from faultweft.ingest.jsonl import trace_to_jsonl
 
 
 def make_trace() -> Trace:
@@ -61,8 +62,39 @@ class FileWriterTests(unittest.TestCase):
         self.assertEqual(loaded.events[0].payload["safe"], "hidden")
         self.assertEqual(loaded.events[0].payload["api_key"], "do-not-save")
 
+    def test_jsonl_writer_streams_records_and_honors_exact_size_limit(self) -> None:
+        path = self.folder / "trace.jsonl"
+        trace = make_trace()
+        expected_content = trace_to_jsonl(trace).encode("utf-8")
+
+        byte_count = write_trace_file(trace, path, max_bytes=len(expected_content))
+
+        content = path.read_bytes()
+        self.assertEqual(content, expected_content)
+        self.assertEqual(byte_count, len(content))
+        self.assertEqual(len(content.splitlines()), len(trace.events))
+        self.assertIn(b'"schema_version":"1.0"', content)
+
+    def test_jsonl_size_limit_does_not_publish_partial_output(self) -> None:
+        path = self.folder / "trace.jsonl"
+
+        with self.assertRaisesRegex(TraceFileError, "byte limit"):
+            write_trace_file(make_trace(), path, max_bytes=10)
+
+        self.assertFalse(path.exists())
+        self.assertEqual(list(self.folder.iterdir()), [])
+
     def test_existing_file_is_not_overwritten(self) -> None:
         path = self.folder / "trace.json"
+        path.write_text("keep this", encoding="utf-8")
+
+        with self.assertRaisesRegex(TraceFileError, "already exists"):
+            write_trace_file(make_trace(), path)
+
+        self.assertEqual(path.read_text(encoding="utf-8"), "keep this")
+
+    def test_jsonl_existing_file_is_not_overwritten(self) -> None:
+        path = self.folder / "trace.jsonl"
         path.write_text("keep this", encoding="utf-8")
 
         with self.assertRaisesRegex(TraceFileError, "already exists"):

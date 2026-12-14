@@ -40,6 +40,21 @@ def make_trace() -> Trace:
     )
 
 
+def legacy_data(trace: Trace, version: int) -> dict[str, object]:
+    data = trace_to_dict(trace)
+    data["schema_version"] = version
+    if version < 3:
+        for field in ("trace_id", "created_at", "metadata"):
+            data.pop(field)
+    for event in data["events"]:
+        for field in ("trace_id", "source", "parent_event_id", "duration_ms", "status"):
+            event.pop(field)
+        if version == 1:
+            event.pop("event_id")
+            event.pop("correlation_id")
+    return data
+
+
 class SerializationTests(unittest.TestCase):
     def test_json_round_trip_preserves_timezone_and_unicode(self) -> None:
         trace = make_trace()
@@ -56,6 +71,56 @@ class SerializationTests(unittest.TestCase):
 
     def test_serialized_format_has_schema_version(self) -> None:
         self.assertEqual(trace_to_dict(make_trace())["schema_version"], SCHEMA_VERSION)
+
+    def test_schema_1_0_includes_trace_and_event_fields(self) -> None:
+        event = AgentEvent(
+            run_id="run-1",
+            step_index=0,
+            kind=EventKind.MODEL_REQUEST,
+            timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            payload={"model": "demo"},
+            source="test-adapter",
+            duration_ms=2.5,
+            status="started",
+        )
+        trace = Trace(run_id="run-1", events=(event,), trace_id="trace-1")
+
+        data = trace.to_dict()
+        decoded = Trace.from_dict(data)
+
+        self.assertEqual(data["schema_version"], "1.0")
+        self.assertEqual(data["events"][0]["trace_id"], "[REDACTED]:trace")
+        self.assertEqual(data["events"][0]["source"], "test-adapter")
+        self.assertEqual(data["events"][0]["duration_ms"], 2.5)
+        self.assertEqual(data["events"][0]["status"], "started")
+        self.assertEqual(decoded.events[0].trace_id, decoded.trace_id)
+        self.assertEqual(decoded.events[0].source, "test-adapter")
+
+    def test_parent_event_id_must_point_to_an_earlier_event(self) -> None:
+        first = make_trace().events[0]
+        second = AgentEvent(
+            run_id=first.run_id,
+            step_index=1,
+            kind=EventKind.TOOL_RESULT,
+            timestamp=first.timestamp,
+            payload={},
+            parent_event_id="missing-event",
+        )
+
+        with self.assertRaisesRegex(ValueError, "earlier event"):
+            Trace(run_id=first.run_id, events=(first, second), trace_id=first.trace_id)
+
+    def test_duration_ms_rejects_boolean_negative_and_non_finite_values(self) -> None:
+        base = make_trace().events[0]
+        for duration in (True, -1, float("inf")):
+            with self.subTest(duration=duration), self.assertRaisesRegex(ValueError, "duration_ms"):
+                AgentEvent(
+                    run_id=base.run_id,
+                    step_index=0,
+                    kind=base.kind,
+                    timestamp=base.timestamp,
+                    duration_ms=duration,
+                )
 
     def test_json_serializers_redact_sensitive_fields_before_output(self) -> None:
         trace = Trace(
@@ -99,7 +164,7 @@ class SerializationTests(unittest.TestCase):
         self.assertEqual(trace.events[0].payload["request"]["Authorization"], "Bearer secret-value")
 
     def test_supported_schema_versions_are_explicit(self) -> None:
-        self.assertEqual(SUPPORTED_SCHEMA_VERSIONS, frozenset({1, 2, 3}))
+        self.assertEqual(SUPPORTED_SCHEMA_VERSIONS, frozenset({1, 2, 3, "1.0"}))
 
     def test_unknown_schema_version_is_rejected(self) -> None:
         data = trace_to_dict(make_trace())
@@ -149,11 +214,7 @@ class SerializationTests(unittest.TestCase):
         self.assertEqual(trace_to_dict(trace)["schema_version"], SCHEMA_VERSION)
 
     def test_v2_json_is_read_and_upgraded_with_stable_trace_metadata(self) -> None:
-        data = trace_to_dict(make_trace())
-        data["schema_version"] = 2
-        data.pop("trace_id")
-        data.pop("created_at")
-        data.pop("metadata")
+        data = legacy_data(make_trace(), 2)
 
         first = trace_from_dict(data)
         second = trace_from_dict(data)
@@ -164,10 +225,7 @@ class SerializationTests(unittest.TestCase):
         self.assertEqual(trace_to_dict(first)["schema_version"], SCHEMA_VERSION)
 
     def test_legacy_trace_ids_distinguish_different_traces_with_reused_run_id(self) -> None:
-        first_data = trace_to_dict(make_trace())
-        for field in ("trace_id", "created_at", "metadata"):
-            first_data.pop(field)
-        first_data["schema_version"] = 2
+        first_data = legacy_data(make_trace(), 2)
 
         second_data = {
             **first_data,
@@ -190,11 +248,7 @@ class SerializationTests(unittest.TestCase):
         self.assertEqual(decoded.metadata, {"source": "unit-test"})
 
     def test_version_two_requires_event_id_fields(self) -> None:
-        data = trace_to_dict(make_trace())
-        data["schema_version"] = 2
-        data.pop("trace_id")
-        data.pop("created_at")
-        data.pop("metadata")
+        data = legacy_data(make_trace(), 2)
         del data["events"][0]["event_id"]
 
         with self.assertRaisesRegex(TraceFormatError, "missing required field 'event_id'"):
@@ -208,12 +262,12 @@ class SerializationTests(unittest.TestCase):
             trace_from_dict(data)
 
     def test_v3_rejects_invalid_trace_metadata_and_creation_time(self) -> None:
-        invalid_metadata = trace_to_dict(make_trace())
+        invalid_metadata = legacy_data(make_trace(), 3)
         invalid_metadata["metadata"] = {"unsupported": object()}
         with self.assertRaisesRegex(TraceFormatError, "JSON-compatible"):
             trace_from_dict(invalid_metadata)
 
-        invalid_time = trace_to_dict(make_trace())
+        invalid_time = legacy_data(make_trace(), 3)
         invalid_time["created_at"] = "2026-01-01T09:30:00"
         with self.assertRaisesRegex(TraceFormatError, "must include a timezone"):
             trace_from_dict(invalid_time)
@@ -245,7 +299,7 @@ class SerializationTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(ValueError, "event_id values must be unique"):
-            Trace(run_id="run-1", events=(first, second))
+            Trace(run_id="run-1", events=(first, second), trace_id=first.trace_id)
 
     def test_duplicate_json_keys_are_rejected(self) -> None:
         with self.assertRaisesRegex(TraceFormatError, "duplicate key"):
