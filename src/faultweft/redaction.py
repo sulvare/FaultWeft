@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from faultweft.models import Trace
 from faultweft.serialization import _trace_to_dict_unredacted, trace_from_dict
@@ -97,10 +97,13 @@ def _redact_payload(
         raise RedactionError("payload must be an object")
     selected = _resolve_policy(policy)
     sensitive_names = {_normalize_field_name(name) for name in selected.sensitive_fields}
-    return _redact_value(
-        payload,
-        sensitive_names=sensitive_names,
-        replacement=selected.replacement,
+    return cast(
+        dict[str, Any],
+        _redact_value(
+            payload,
+            sensitive_names=sensitive_names,
+            replacement=selected.replacement,
+        ),
     )
 
 
