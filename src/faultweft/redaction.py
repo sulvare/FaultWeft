@@ -158,8 +158,7 @@ def _redacted_event_identifiers(
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Build stable safe ID maps for replay results and findings."""
     event_ids = {
-        event.event_id: f"{replacement}:event:{event.step_index}"
-        for event in trace.events
+        event.event_id: f"{replacement}:event:{event.step_index}" for event in trace.events
     }
     correlation_ids: dict[str, str] = {}
     for event in trace.events:

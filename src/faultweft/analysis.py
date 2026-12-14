@@ -465,8 +465,7 @@ def analyze_trace(
     safe_findings: list[Finding] = []
     for index, finding in enumerate(findings, start=1):
         safe_evidence = tuple(
-            replace(item, event_id=safe_event_ids[item.event_id])
-            for item in finding.evidence
+            replace(item, event_id=safe_event_ids[item.event_id]) for item in finding.evidence
         )
         identity = "\0".join(
             (

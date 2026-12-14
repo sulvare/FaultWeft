@@ -105,9 +105,7 @@ def preview_regression_test(
     if finding.rule_id != rule_id or finding.run_id != sanitized_trace.run_id:
         raise RegressionPreviewError("the finding could not be verified against this trace")
 
-    trace_evidence = {
-        (event.event_id, event.step_index) for event in sanitized_trace.events
-    }
+    trace_evidence = {(event.event_id, event.step_index) for event in sanitized_trace.events}
     if (
         not isinstance(finding.evidence, tuple)
         or not finding.evidence

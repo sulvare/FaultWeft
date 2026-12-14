@@ -596,9 +596,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Events: {len(sanitized_trace.events)}")
     for event in sanitized_trace.events:
         correlation = (
-            f" correlation={event.correlation_id}"
-            if event.correlation_id is not None
-            else ""
+            f" correlation={event.correlation_id}" if event.correlation_id is not None else ""
         )
         print(
             f"  {event.step_index} event={event.event_id} {event.kind.value} "
