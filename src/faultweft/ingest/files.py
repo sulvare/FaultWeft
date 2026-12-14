@@ -78,9 +78,7 @@ def write_trace_file(
                         f"trace file exceeds the {max_bytes}-byte limit; temporary cleanup "
                         "failed and a hidden temporary file may remain"
                     ) from None
-                raise TraceFileError(
-                    f"trace file exceeds the {max_bytes}-byte limit"
-                ) from None
+                raise TraceFileError(f"trace file exceeds the {max_bytes}-byte limit") from None
             _raise_atomic_write_error(exc)
         except ValueError as exc:
             raise TraceFormatError(f"{path} is invalid: {exc}") from exc

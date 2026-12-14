@@ -71,11 +71,10 @@ class TraceJsonlError(TraceFormatError):
         self.byte_offset = byte_offset
         self.code = code
         self.field = field
-        field_detail = f" field {field!r}:" if field is not None else ":"
-        super().__init__(
-            f"JSONL line {line_number} byte offset {byte_offset} [{code}]"
-            f"{field_detail} {message}"
-        )
+        location = f"JSONL line {line_number} byte offset {byte_offset} [{code}]"
+        if field is not None:
+            location += f" field {field!r}"
+        super().__init__(f"{location}: {message}")
 
 
 def iter_trace_jsonl_lines(

@@ -17,6 +17,8 @@ from faultweft.ingest.jsonl import (
     trace_to_jsonl,
     write_trace_jsonl,
 )
+
+
 def make_trace(event_count: int = 1) -> Trace:
     events = tuple(
         AgentEvent(

@@ -143,7 +143,9 @@ def _redact_structural_identifiers(
         data["trace_id"] = safe_trace_id
 
     safe_event_ids = {
-        event["event_id"]: f"{replacement}:event:{event['step_index']}"
+        event["event_id"]: (
+            f"{replacement}:event:{event['step_index']}"
+        )
         for event in data["events"]
     }
 
