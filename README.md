@@ -214,6 +214,9 @@ Try the CLI with the synthetic example:
 ```bash
 python -m faultweft validate examples/sample_trace.jsonl
 python -m faultweft inspect examples/sample_trace.jsonl
+python -m faultweft inspect examples/sample_trace.jsonl --format json
+python -m faultweft report examples/error_trace.jsonl
+python -m faultweft report examples/error_trace.jsonl --format json
 python -m faultweft sanitize examples/sample_trace.jsonl --output sample_trace.clean.jsonl
 python -m faultweft analyze examples/error_trace.jsonl
 python -m faultweft analyze examples/tool_failure_trace.json
@@ -227,6 +230,10 @@ python -m faultweft analyze examples/missing_argument_trace.json --argument-rang
 python -m faultweft analyze examples/missing_argument_trace.json --require-argument search:query
 python -m faultweft analyze examples/missing_argument_trace.json --argument-type search:query:string
 ```
+
+`inspect` shows the schema version, event/time summary, tool-call counts, validation status, and safe event metadata without payloads. `report` combines a trace summary with findings and reproduction guidance; it supports text and JSON and stops at 1 MiB, marking shortened JSON with `"truncated": true`. Add `--format json` to `validate`, `inspect`, or `analyze` for machine-readable output. Structured errors use `code`, `path`, `line`, `severity`, and `message` fields and omit raw exception details and file paths.
+
+Exit codes are stable: `0` success, `2` invalid trace, `3` file or I/O error, `4` unsupported schema, and `64` invalid CLI arguments. Findings do not turn a successfully completed analysis into an error exit.
 
 ## Roadmap
 

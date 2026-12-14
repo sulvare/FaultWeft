@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import re
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
@@ -54,6 +55,30 @@ _EVENT_FIELDS_V1_0_OPTIONAL = {
 
 class TraceFormatError(ValueError):
     """Raised when trace data does not match a supported FaultWeft schema."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        machine_code: str = "TRACE.INVALID",
+        path: str | None = None,
+        line: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.machine_code = machine_code
+        self.path = path if path is not None else _infer_json_path(message)
+        self.line = line
+
+
+_ERROR_PATH_PREFIX = re.compile(
+    r"^(trace(?:\.[A-Za-z_][A-Za-z0-9_]*)*"
+    r"|events(?:\[\d+\])?(?:\.[A-Za-z_][A-Za-z0-9_]*)*|schema_version|run_id)"
+)
+
+
+def _infer_json_path(message: str) -> str:
+    match = _ERROR_PATH_PREFIX.match(message)
+    return _json_path(match.group(1)) if match is not None else "$"
 
 
 def _trace_to_dict_unredacted(trace: Trace) -> dict[str, Any]:
@@ -136,16 +161,22 @@ def trace_to_json(
 def trace_from_dict(data: object) -> Trace:
     """Validate a decoded object and convert it to a Trace."""
     if not isinstance(data, dict):
-        raise TraceFormatError("trace must be an object")
+        raise TraceFormatError("trace must be an object", machine_code="TRACE.INVALID_OBJECT")
 
     version = data.get("schema_version")
     supported_type = type(version) is int or isinstance(version, str)
     if not supported_type:
-        raise TraceFormatError("schema_version must be an integer or string")
+        raise TraceFormatError(
+            "schema_version must be an integer or string",
+            machine_code="TRACE.INVALID_SCHEMA_VERSION",
+            path="$.schema_version",
+        )
     if version not in SUPPORTED_SCHEMA_VERSIONS:
         raise TraceFormatError(
             f"unsupported schema_version {version}; supported versions are "
-            f"{_supported_schema_versions_text()}"
+            f"{_supported_schema_versions_text()}",
+            machine_code="SCHEMA.UNSUPPORTED",
+            path="$.schema_version",
         )
 
     fields = (
@@ -159,17 +190,29 @@ def trace_from_dict(data: object) -> Trace:
 
     run_id = data["run_id"]
     if not isinstance(run_id, str) or not run_id.strip():
-        raise TraceFormatError("run_id must be a non-empty string")
+        raise TraceFormatError(
+            "run_id must be a non-empty string",
+            machine_code="TRACE.INVALID_FIELD",
+            path="$.run_id",
+        )
 
     has_trace_envelope = version == 3 or version == SCHEMA_VERSION
     if has_trace_envelope:
         trace_id = data["trace_id"]
         if not isinstance(trace_id, str) or not trace_id.strip():
-            raise TraceFormatError("trace.trace_id must be a non-empty string")
+            raise TraceFormatError(
+                "trace.trace_id must be a non-empty string",
+                machine_code="TRACE.INVALID_FIELD",
+                path="$.trace_id",
+            )
         created_at = _parse_timestamp(data["created_at"], "trace.created_at")
         metadata = data["metadata"]
         if not isinstance(metadata, dict):
-            raise TraceFormatError("trace.metadata must be an object")
+            raise TraceFormatError(
+                "trace.metadata must be an object",
+                machine_code="TRACE.INVALID_FIELD",
+                path="$.metadata",
+            )
     else:
         trace_id = None
         created_at = None
@@ -177,9 +220,17 @@ def trace_from_dict(data: object) -> Trace:
 
     raw_events = data["events"]
     if not isinstance(raw_events, list):
-        raise TraceFormatError("events must be an array")
+        raise TraceFormatError(
+            "events must be an array",
+            machine_code="TRACE.INVALID_FIELD",
+            path="$.events",
+        )
     if not raw_events:
-        raise TraceFormatError("events must contain at least one event")
+        raise TraceFormatError(
+            "events must contain at least one event",
+            machine_code="TRACE.EMPTY_EVENTS",
+            path="$.events",
+        )
 
     events: list[AgentEvent] = []
     previous_step = -1
@@ -336,7 +387,7 @@ def _parse_event(
 def trace_from_json(text: str) -> Trace:
     """Parse and validate JSON text without evaluating code or extensions."""
     if not isinstance(text, str):
-        raise TraceFormatError("JSON input must be a string")
+        raise TraceFormatError("JSON input must be a string", machine_code="JSON.INVALID_INPUT")
 
     return trace_from_dict(_decode_json(text))
 
@@ -351,25 +402,53 @@ def _decode_json(text: str) -> object:
         )
     except json.JSONDecodeError as exc:
         raise TraceFormatError(
-            f"invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+            f"invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}",
+            machine_code="JSON.INVALID",
+            line=exc.lineno,
         ) from exc
     except RecursionError as exc:
-        raise TraceFormatError("JSON input is nested too deeply") from exc
+        raise TraceFormatError(
+            "JSON input is nested too deeply",
+            machine_code="JSON.TOO_DEEP",
+        ) from exc
+
+
+def _json_path(path: str) -> str:
+    """Translate an internal validation path to a stable JSONPath-like path."""
+    if path == "trace":
+        return "$"
+    if path.startswith("trace."):
+        return f"$.{path.removeprefix('trace.')}"
+    if path.startswith("events["):
+        return f"$.{path}"
+    return f"$.{path}"
 
 
 def _expect_fields(value: object, expected: set[str], path: str) -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise TraceFormatError(f"{path} must be an object")
+        raise TraceFormatError(
+            f"{path} must be an object",
+            machine_code="TRACE.INVALID_OBJECT",
+            path=_json_path(path),
+        )
 
     actual = set(value)
     unknown = actual - expected
     missing = expected - actual
     if unknown:
         field = sorted(unknown)[0]
-        raise TraceFormatError(f"{path} has an unknown field {field!r}")
+        raise TraceFormatError(
+            f"{path} has an unknown field {field!r}",
+            machine_code="TRACE.UNKNOWN_FIELD",
+            path=_json_path(path),
+        )
     if missing:
         field = sorted(missing)[0]
-        raise TraceFormatError(f"{path} is missing required field {field!r}")
+        raise TraceFormatError(
+            f"{path} is missing required field {field!r}",
+            machine_code="TRACE.MISSING_FIELD",
+            path=f"{_json_path(path)}.{field}",
+        )
     return value
 
 
@@ -380,17 +459,29 @@ def _expect_optional_fields(
     path: str,
 ) -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise TraceFormatError(f"{path} must be an object")
+        raise TraceFormatError(
+            f"{path} must be an object",
+            machine_code="TRACE.INVALID_OBJECT",
+            path=_json_path(path),
+        )
 
     actual = set(value)
     unknown = actual - required - optional
     missing = required - actual
     if unknown:
         field = sorted(unknown)[0]
-        raise TraceFormatError(f"{path} has an unknown field {field!r}")
+        raise TraceFormatError(
+            f"{path} has an unknown field {field!r}",
+            machine_code="TRACE.UNKNOWN_FIELD",
+            path=_json_path(path),
+        )
     if missing:
         field = sorted(missing)[0]
-        raise TraceFormatError(f"{path} is missing required field {field!r}")
+        raise TraceFormatError(
+            f"{path} is missing required field {field!r}",
+            machine_code="TRACE.MISSING_FIELD",
+            path=f"{_json_path(path)}.{field}",
+        )
     return value
 
 
@@ -407,14 +498,26 @@ def _supported_schema_versions_text() -> str:
 
 def _parse_timestamp(value: object, path: str) -> datetime:
     if not isinstance(value, str):
-        raise TraceFormatError(f"{path} must be an ISO 8601 string")
+        raise TraceFormatError(
+            f"{path} must be an ISO 8601 string",
+            machine_code="TRACE.INVALID_TIMESTAMP",
+            path=_json_path(path),
+        )
     timestamp_text = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
         timestamp = datetime.fromisoformat(timestamp_text)
     except ValueError as exc:
-        raise TraceFormatError(f"{path} is not a valid ISO 8601 timestamp") from exc
+        raise TraceFormatError(
+            f"{path} is not a valid ISO 8601 timestamp",
+            machine_code="TRACE.INVALID_TIMESTAMP",
+            path=_json_path(path),
+        ) from exc
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
-        raise TraceFormatError(f"{path} must include a timezone")
+        raise TraceFormatError(
+            f"{path} must include a timezone",
+            machine_code="TRACE.INVALID_TIMESTAMP",
+            path=_json_path(path),
+        )
     return timestamp
 
 
@@ -446,10 +549,16 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
-            raise TraceFormatError(f"JSON object contains a duplicate key {key!r}")
+            raise TraceFormatError(
+                f"JSON object contains a duplicate key {key!r}",
+                machine_code="JSON.DUPLICATE_KEY",
+            )
         result[key] = value
     return result
 
 
 def _reject_nonstandard_constant(value: str) -> None:
-    raise TraceFormatError(f"JSON contains non-standard number {value}")
+    raise TraceFormatError(
+        f"JSON contains non-standard number {value}",
+        machine_code="JSON.NON_STANDARD_NUMBER",
+    )

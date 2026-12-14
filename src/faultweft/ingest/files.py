@@ -38,7 +38,10 @@ def read_trace_file(
     if suffix == ".json":
         _, text = read_utf8_trace_text(source, max_bytes=max_bytes)
         return trace_from_json(text)
-    raise TraceFileError("trace file extension must be .json or .jsonl")
+    raise TraceFileError(
+        "trace file extension must be .json or .jsonl",
+        machine_code="FILE.UNSUPPORTED_FORMAT",
+    )
 
 
 def write_trace_file(
@@ -84,7 +87,10 @@ def write_trace_file(
             raise TraceFormatError(f"{path} is invalid: {exc}") from exc
 
     if suffix != ".json":
-        raise TraceFileError("trace file extension must be .json or .jsonl")
+        raise TraceFileError(
+            "trace file extension must be .json or .jsonl",
+            machine_code="FILE.UNSUPPORTED_FORMAT",
+        )
 
     try:
         content = trace_to_json(trace, policy=policy).encode("utf-8")

@@ -49,7 +49,15 @@ python -m faultweft analyze examples/sample_trace.jsonl --argument-value "search
 python -m faultweft analyze examples/missing_argument_trace.json --argument-range search:page:1:5
 python -m faultweft analyze examples/missing_argument_trace.json --require-argument search:query
 python -m faultweft analyze examples/missing_argument_trace.json --argument-type search:query:string
+python -m faultweft report examples/error_trace.jsonl
+python -m faultweft report examples/error_trace.jsonl --format json
+python -m faultweft inspect examples/sample_trace.jsonl --format json
+python -m faultweft validate examples/sample_trace.jsonl --format json
 ```
+
+`inspect` включает ID трассы и запуска, версию схемы, число событий, временной диапазон, частоты видов событий, число вызовов и результатов инструментов, итог валидации и безопасный список структурных полей событий. Payload не выводится. `report` собирает сводку трассы и findings с категорией, severity, доказательствами, версией правила, ограничениями и советом по воспроизведению. Отчёт ограничен 1 MiB; если лимит достигнут, JSON содержит `truncated: true` и полное `finding_count`.
+
+Передавай `--format json`, чтобы получить JSON. Ошибки и findings имеют стабильные поля `code`, `path`, `line`, `severity` и `message`; например, пропущенный связанный результат инструмента использует `SEQUENCE.MISSING_TOOL_RESULT`. Для JSONL `line` указывает исходную физическую строку; у JSON-трассы её номер не сохраняется и остаётся `null`, а `path` всё равно указывает на событие. Ошибки не включают исходный текст исключения или путь к файлу. Коды завершения: `0` — успех, `2` — некорректная трасса, `3` — файл или ошибка ввода-вывода, `4` — неподдерживаемая версия схемы, `64` — неверные аргументы CLI. Найденные findings сами по себе не дают ненулевой код: команда успешно завершает анализ, если смогла обработать трассу.
 
 ## Примеры Python API
 

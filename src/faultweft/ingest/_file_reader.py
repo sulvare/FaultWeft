@@ -13,6 +13,10 @@ DEFAULT_MAX_TRACE_BYTES = 10 * 1024 * 1024
 class TraceFileError(OSError):
     """Raised when a local trace file cannot be read safely."""
 
+    def __init__(self, message: str, *, machine_code: str = "FILE.IO") -> None:
+        super().__init__(message)
+        self.machine_code = machine_code
+
 
 def read_utf8_trace_text(
     path: str | Path,
@@ -31,12 +35,20 @@ def read_utf8_trace_text(
         raise TraceFileError("cannot read trace file") from exc
 
     if len(content) > max_bytes:
-        raise TraceFileError(f"trace file exceeds the {max_bytes}-byte limit")
+        raise TraceFileError(
+            f"trace file exceeds the {max_bytes}-byte limit",
+            machine_code="FILE.TOO_LARGE",
+        )
 
     try:
         return source, content.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise TraceFormatError("trace file must use UTF-8 encoding") from exc
+        line = content[: exc.start].count(b"\n") + 1
+        raise TraceFormatError(
+            "trace file must use UTF-8 encoding",
+            machine_code="JSON.INVALID_UTF8",
+            line=line,
+        ) from exc
 
 
 def iter_bounded_trace_file_lines(
