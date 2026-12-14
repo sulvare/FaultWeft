@@ -178,7 +178,9 @@ def _render_test_source(
     ]
 
     if isinstance(invariant, KnownToolsInvariant):
-        known_tools = "{" + ", ".join(_string_literal(tool) for tool in sorted(invariant.known_tools))
+        known_tools = "{" + ", ".join(
+            _string_literal(tool) for tool in sorted(invariant.known_tools)
+        )
         known_tools += "}"
         lines.extend(
             [

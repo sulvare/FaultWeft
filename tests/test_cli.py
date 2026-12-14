@@ -263,9 +263,7 @@ class CliTests(unittest.TestCase):
     def test_preview_test_supports_known_tools_allowlist_without_payload(self) -> None:
         path = self.make_preview_trace_file()
 
-        code, stdout, stderr = self.run_cli(
-            "preview-test", str(path), "--known-tools", "search"
-        )
+        code, stdout, stderr = self.run_cli("preview-test", str(path), "--known-tools", "search")
 
         self.assertEqual(code, 0)
         self.assertIn("unknown-tool", stdout)
