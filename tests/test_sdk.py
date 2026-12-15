@@ -1,10 +1,23 @@
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import tempfile
 from types import MappingProxyType
 import unittest
 from unittest.mock import patch
 
 import faultweft
-from faultweft import AgentEvent, EventKind, Trace, TraceFormatError, TraceRecorder
+from faultweft import (
+    AgentEvent,
+    EventKind,
+    Trace,
+    TraceFormatError,
+    TraceRecorder,
+    TraceSession,
+    trace_to_jsonl,
+)
+from faultweft.ingest.files import read_trace_file
+from faultweft.ingest._file_reader import TraceFileError
+from faultweft.ingest.jsonl import trace_from_jsonl
 
 
 class TraceRecorderTests(unittest.TestCase):
@@ -207,8 +220,129 @@ class TraceRecorderTests(unittest.TestCase):
     def test_public_package_exports_recorder_and_core_types(self) -> None:
         self.assertIs(faultweft.TraceRecorder, TraceRecorder)
         self.assertIsInstance(TraceRecorder("export-run"), TraceRecorder)
+        self.assertIs(faultweft.TraceSession, TraceSession)
         self.assertIs(AgentEvent.__name__, "AgentEvent")
         self.assertIs(Trace.__name__, "Trace")
+
+
+class TraceSessionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.folder = Path(self.temp_dir.name)
+
+    def test_session_records_one_run_and_publishes_sanitized_jsonl_on_finish(self) -> None:
+        path = self.folder / "managed.jsonl"
+        session = TraceSession(
+            "private-run-id",
+            path,
+            trace_id="private-trace-id",
+            metadata={"password": "do-not-save", "purpose": "synthetic"},
+            clock=lambda: datetime(2026, 12, 14, tzinfo=timezone.utc),
+        )
+
+        self.assertFalse(path.exists())
+        partial_paths = list(self.folder.glob(".*.partial"))
+        self.assertEqual(len(partial_paths), 1)
+        self.assertEqual(session.partial_path, partial_paths[0])
+        partial = trace_from_jsonl(partial_paths[0].read_text(encoding="utf-8"))
+        self.assertEqual([event.kind for event in partial.events], [EventKind.RUN_STARTED])
+
+        call = session.record(
+            EventKind.TOOL_CALL,
+            {"name": "search", "api_key": "do-not-save"},
+            correlation_id="private-correlation-id",
+            source="synthetic-agent",
+            status="started",
+        )
+        session.record(
+            EventKind.TOOL_RESULT,
+            {"result": "synthetic"},
+            correlation_id="private-correlation-id",
+            parent_event_id=call.event_id,
+            duration_ms=12.5,
+            status="ok",
+        )
+
+        trace = session.finish({"status": "done"})
+        content = path.read_text(encoding="utf-8")
+        loaded = read_trace_file(path)
+
+        self.assertTrue(session.finished)
+        self.assertEqual(
+            [event.kind for event in loaded.events],
+            [
+                EventKind.RUN_STARTED,
+                EventKind.TOOL_CALL,
+                EventKind.TOOL_RESULT,
+                EventKind.RUN_FINISHED,
+            ],
+        )
+        self.assertEqual(content, trace_to_jsonl(trace))
+        self.assertEqual(loaded.events[2].parent_event_id, loaded.events[1].event_id)
+        self.assertEqual(loaded.events[1].correlation_id, loaded.events[2].correlation_id)
+        self.assertEqual(loaded.events[1].source, "synthetic-agent")
+        self.assertEqual(loaded.events[1].status, "started")
+        self.assertEqual(loaded.events[2].duration_ms, 12.5)
+        self.assertNotIn("private-run-id", content)
+        self.assertNotIn("private-trace-id", content)
+        self.assertNotIn("private-correlation-id", content)
+        self.assertNotIn("do-not-save", content)
+        self.assertFalse(session.partial_path.exists())
+        self.assertEqual(list(self.folder.iterdir()), [path])
+
+    def test_session_context_manager_finishes_failed_run_without_exception_text(self) -> None:
+        path = self.folder / "failed.jsonl"
+
+        with self.assertRaisesRegex(ValueError, "private exception text"):
+            with TraceSession("failed-run", path) as session:
+                session.record(EventKind.AGENT_MESSAGE, {"text": "synthetic"})
+                raise ValueError("private exception text")
+
+        trace = read_trace_file(path)
+        self.assertEqual(trace.events[-1].kind, EventKind.RUN_FINISHED)
+        self.assertEqual(trace.events[-1].payload, {"status": "failed"})
+        self.assertNotIn("private exception text", path.read_text(encoding="utf-8"))
+
+    def test_session_refuses_existing_output_and_non_jsonl_path(self) -> None:
+        path = self.folder / "existing.jsonl"
+        path.write_text("keep", encoding="utf-8")
+
+        with self.assertRaisesRegex(OSError, "already exists"):
+            TraceSession("sdk-run", path)
+        with self.assertRaisesRegex(OSError, "extension must be .jsonl"):
+            TraceSession("sdk-run", self.folder / "trace.json")
+
+        self.assertEqual(path.read_text(encoding="utf-8"), "keep")
+        self.assertEqual(list(self.folder.iterdir()), [path])
+
+    def test_publish_failure_keeps_partial_and_poisoned_session(self) -> None:
+        path = self.folder / "publish-failure.jsonl"
+        session = TraceSession("publish-failure", path)
+        partial_path = next(self.folder.glob(".*.partial"))
+        session.record(EventKind.AGENT_MESSAGE, {"text": "synthetic"})
+
+        with patch(
+            "faultweft.ingest.files.write_new_file_chunks",
+            side_effect=TraceFileError("simulated publish failure"),
+        ):
+            with self.assertRaisesRegex(TraceFileError, "simulated publish failure"):
+                session.finish()
+
+        self.assertFalse(path.exists())
+        self.assertEqual(session.partial_path, partial_path)
+        self.assertTrue(session.partial_path.exists())
+        with self.assertRaisesRegex(RuntimeError, "session failed"):
+            session.record(EventKind.AGENT_MESSAGE)
+
+    def test_parent_event_must_belong_to_the_current_run(self) -> None:
+        session = TraceSession("parent-run", self.folder / "parent.jsonl")
+        with self.assertRaisesRegex(TraceFormatError, "earlier event"):
+            session.record(EventKind.TOOL_RESULT, parent_event_id="missing-event")
+
+        trace = session.finish()
+        self.assertEqual(len(trace.events), 2)
+        self.assertEqual(trace.events[-1].kind, EventKind.RUN_FINISHED)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ from faultweft.models import (
     EventKind,
     Trace,
 )
-from faultweft.sdk import TraceRecorder
+from faultweft.sdk import TraceRecorder, TraceSession
 from faultweft.replay import ReplayError, ReplayResult, TraceReplay
 from faultweft.comparison import (
     ComparisonIssue,
@@ -104,6 +104,7 @@ __all__ = [
     "TraceAnalysisError",
     "ToolSequenceInvariant",
     "TraceRecorder",
+    "TraceSession",
     "TraceReplay",
     "ReplayError",
     "ReplayResult",
