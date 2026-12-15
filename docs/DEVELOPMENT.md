@@ -129,7 +129,30 @@ faultweft run-test examples/regression_cycle/after_fix/test_regression.py --trus
 
 ### Недоверенные тесты
 
-Для такого кода выделен отдельный API `faultweft.run_untrusted_test`. Пока проверенного системного backend нет, он возвращает `sandbox_unavailable`: файл не открывается, процесс не создаётся, доверенный runner не вызывается. Это проверенная безопасная заглушка, а не готовая песочница. Требования и обязательные проверки backend описаны в [модели угроз](THREAT_MODEL_SANDBOX.md).
+`faultweft.run_untrusted_test` рассчитан только на x86_64 Linux с rootless Podman, systemd cgroup v2, seccomp и Landlock ABI 3 или новее. AppArmor может работать как дополнительный слой, но не считается доступным в rootless Podman без проверки. Windows/macOS и неподдерживаемые ядра получают `sandbox_unavailable`. Сейчас публичный API намеренно всегда заблокирован: его можно включить только после успешного Linux attack CI. Любое несоответствие останавливает запуск до импорта теста; перехода к доверенному `run-test` нет.
+
+Перед использованием на Linux явно собери образ из закреплённого Containerfile, затем передай его точный ID `sha256:...`:
+
+```sh
+podman build --pull=always --file sandbox/Containerfile --tag localhost/faultweft-sandbox:local .
+podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:local
+```
+
+Подготовка образа скачивает только закреплённую базу и хешированные Python wheels. Сам API не скачивает образ: он проверяет локальный image ID и запускает Podman с `--pull=never`. Собирай образ из этого Containerfile и считай его доверенной частью backend: ID и метка профиля не доказывают, что другой образ собран из этих исходников. Пока gate закрыт, эти команды нужны только для проверки backend в отдельной Linux CI job.
+
+```python
+from faultweft import run_untrusted_test
+
+result = run_untrusted_test(
+    "test_generated.py",
+    untrusted_root="tests/untrusted",
+    image_id="sha256:<точный-id-образа>",
+    approved=True,
+    timeout_seconds=30,
+)
+```
+
+Backend копирует только выбранный тест и пакет FaultWeft в закрытый readonly staging; конфигурация pytest, `conftest.py`, остальные файлы и окружение хоста не передаются. Настройки контейнера ограничивают сеть, файловую систему, ресурсы и вывод; встроенный runner проверяет, что ключевые ограничения действуют. Файл должен быть standalone либо импортировать только FaultWeft и стандартную библиотеку. Сборка образа и настоящие атакующие тесты выполняются в Linux job CI; локально Windows этот backend не поддерживает. Учитывай остаточный риск контейнерного/ядерного escape из [модели угроз](THREAT_MODEL_SANDBOX.md).
 
 ### Результат предшественника перед зависимым вызовом
 

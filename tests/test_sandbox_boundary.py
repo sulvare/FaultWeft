@@ -1,37 +1,196 @@
 from __future__ import annotations
 
+import json
+import tempfile
+import tomllib
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from faultweft import run_untrusted_test
+from faultweft.sandbox import (
+    _prepare_runtime_config,
+    _runtime_environment,
+    _verify_runtime,
+)
+
+
+IMAGE_ID = "sha256:" + "a" * 64
 
 
 class UntrustedSandboxBoundaryTests(unittest.TestCase):
-    def test_unavailable_sandbox_rejects_without_starting_or_opening_test(self) -> None:
-        missing_path = Path("missing-untrusted-test.py")
+    def test_podman_uses_private_empty_default_mount_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            config_file, config_home = _prepare_runtime_config(Path(temp_name))
+            with patch.dict(
+                "os.environ",
+                {
+                    "XDG_CONFIG_HOME": "/host/user/config",
+                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+                    "FAULTWEFT_TEST_SECRET": "must-not-be-passed",
+                },
+            ):
+                environment = _runtime_environment(config_file, config_home)
+            mounts_config = (config_home / "containers" / "mounts.conf").read_text()
+            locked_defaults = config_file.read_text(encoding="utf-8")
+            parsed_config = tomllib.loads(locked_defaults)
+
+        self.assertEqual(environment["XDG_CONFIG_HOME"], str(config_home))
+        self.assertEqual(
+            environment["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus"
+        )
+        self.assertNotIn("FAULTWEFT_TEST_SECRET", environment)
+        self.assertEqual(mounts_config, "")
+        self.assertNotIn("CONTAINERS_CONF_OVERRIDE", environment)
+        self.assertNotIn("dns_servers", locked_defaults)
+        self.assertIn('host_containers_internal_ip = "none"', locked_defaults)
+        self.assertIn("no_hosts = true", locked_defaults)
+        self.assertIn("[engine]", locked_defaults)
+        self.assertIn("hooks_dir = []", locked_defaults)
+        self.assertIn('image_volume_mode = "ignore"', locked_defaults)
+        self.assertEqual(parsed_config["engine"]["hooks_dir"], [])
+        self.assertEqual(parsed_config["engine"]["image_volume_mode"], "ignore")
+
+    def test_requires_explicit_approval_before_probe_or_file_access(self) -> None:
         with (
-            patch("subprocess.Popen") as process_start,
-            patch("builtins.open", side_effect=AssertionError("must not open test")) as file_open,
+            patch("faultweft.sandbox.shutil.which") as find_runtime,
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
         ):
-            result = run_untrusted_test(missing_path)
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+            )
+
+        self.assertEqual(result.status, "approval_required")
+        self.assertFalse(result.started)
+        find_runtime.assert_not_called()
+        run_command.assert_not_called()
+        read_test.assert_not_called()
+
+    def test_rejects_unpinned_image_id_without_opening_test(self) -> None:
+        with (
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id="python:latest",
+                approved=True,
+            )
+
+        self.assertEqual(result.status, "invalid_image")
+        self.assertFalse(result.started)
+        run_command.assert_not_called()
+        read_test.assert_not_called()
+
+    def test_rejects_invalid_timeout_before_runtime_or_file_access(self) -> None:
+        for timeout in (0, 301, float("inf"), True):
+            with self.subTest(timeout=timeout):
+                with (
+                    patch("faultweft.sandbox.shutil.which") as find_runtime,
+                    patch("faultweft.sandbox._read_selected_test") as read_test,
+                ):
+                    result = run_untrusted_test(
+                        "missing-test.py",
+                        untrusted_root="missing-root",
+                        image_id=IMAGE_ID,
+                        approved=True,
+                        timeout_seconds=timeout,
+                    )
+
+                self.assertEqual(result.status, "invalid_timeout")
+                find_runtime.assert_not_called()
+                read_test.assert_not_called()
+
+    def test_unverified_backend_stays_blocked_without_probe_or_file_access(self) -> None:
+        with (
+            patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", False),
+            patch("faultweft.sandbox.shutil.which") as find_runtime,
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+                approved=True,
+            )
 
         self.assertEqual(result.status, "sandbox_unavailable")
         self.assertFalse(result.started)
-        self.assertIn("not opened or run", result.message)
-        process_start.assert_not_called()
-        file_open.assert_not_called()
+        find_runtime.assert_not_called()
+        run_command.assert_not_called()
+        read_test.assert_not_called()
 
-    def test_untrusted_api_never_falls_back_to_trusted_runner(self) -> None:
+    def test_rootless_cgroupfs_manager_is_rejected(self) -> None:
+        info = {
+            "host": {
+                "security": {"rootless": True, "seccompEnabled": True},
+                "cgroupManager": "cgroupfs",
+                "cgroupVersion": "2",
+                "cgroupControllers": ["cpu", "memory", "pids"],
+            }
+        }
+        with patch(
+            "faultweft.sandbox.subprocess.run",
+            return_value=SimpleNamespace(returncode=0, stdout=json.dumps(info)),
+        ) as run_command:
+            verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
+
+        self.assertFalse(verified)
+        run_command.assert_called_once()
+
+    def test_unsupported_platform_fails_closed_without_read_or_process(self) -> None:
         with (
-            patch("faultweft.regression_runner.run_trusted_test") as trusted_runner,
-            patch("subprocess.Popen") as process_start,
+            patch("faultweft.sandbox.sys.platform", "win32"),
+            patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True),
+            patch("faultweft.sandbox.shutil.which") as find_runtime,
+            patch("faultweft.sandbox.subprocess.Popen") as process_start,
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
         ):
-            result = run_untrusted_test("test_hostile.py")
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+                approved=True,
+            )
 
         self.assertEqual(result.status, "sandbox_unavailable")
-        trusted_runner.assert_not_called()
+        self.assertFalse(result.started)
+        find_runtime.assert_not_called()
         process_start.assert_not_called()
+        run_command.assert_not_called()
+        read_test.assert_not_called()
+
+    def test_missing_podman_fails_closed_without_open_or_fallback(self) -> None:
+        with (
+            patch("faultweft.sandbox.sys.platform", "linux"),
+            patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True),
+            patch("faultweft.sandbox.os.getuid", return_value=1000, create=True),
+            patch("faultweft.sandbox.shutil.which", return_value=None),
+            patch("faultweft.sandbox.subprocess.Popen") as process_start,
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+            patch("faultweft.regression_runner.run_trusted_test") as trusted_runner,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+                approved=True,
+            )
+
+        self.assertEqual(result.status, "sandbox_unavailable")
+        self.assertFalse(result.started)
+        process_start.assert_not_called()
+        run_command.assert_not_called()
+        read_test.assert_not_called()
+        trusted_runner.assert_not_called()
 
 
 if __name__ == "__main__":

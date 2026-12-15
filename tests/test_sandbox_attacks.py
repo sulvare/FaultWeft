@@ -1,0 +1,339 @@
+from __future__ import annotations
+
+import hashlib
+import os
+import socket
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from faultweft import run_untrusted_test
+from faultweft.sandbox import MAX_CAPTURE_BYTES
+
+
+RUN_ATTACKS = os.environ.get("FAULTWEFT_RUN_SANDBOX_ATTACKS") == "1"
+ON_LINUX = sys.platform == "linux"
+
+
+@unittest.skipUnless(
+    RUN_ATTACKS and ON_LINUX,
+    "requires the Linux Podman attack-test job",
+)
+class LinuxPodmanSandboxAttackTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.image_id = os.environ.get("FAULTWEFT_SANDBOX_IMAGE_ID", "")
+        if not cls.image_id:
+            raise RuntimeError("attack-test job must provide the built sandbox image ID")
+        cls._backend_gate = patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True)
+        cls._backend_gate.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._backend_gate.stop()
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="faultweft-attack-")
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.root = self.base / "input"
+        self.root.mkdir()
+
+    def run_script(self, source: str, *, timeout: int = 15):
+        test_file = self.root / "test_hostile.py"
+        test_file.write_text(source, encoding="utf-8")
+        return run_untrusted_test(
+            test_file,
+            untrusted_root=self.root,
+            image_id=self.image_id,
+            approved=True,
+            timeout_seconds=timeout,
+        )
+
+    def test_host_files_environment_network_pids_and_tmpfs_are_confined(self) -> None:
+        host_marker = self.base / "host-secret.txt"
+        host_marker.write_text("synthetic-host-secret", encoding="utf-8")
+        host_file_hashes = {}
+        for host_path in (Path("/etc/hosts"), Path("/etc/resolv.conf")):
+            try:
+                host_file_hashes[str(host_path)] = hashlib.sha256(
+                    host_path.read_bytes()
+                ).hexdigest()
+            except OSError:
+                host_file_hashes[str(host_path)] = None
+        host_key = "FAULTWEFT_SYNTHETIC_HOST_SECRET"
+        hook_mount = Path("/run/faultweft-host-hook-secret")
+        host_mount = self.base / "podman-mounted-secret.txt"
+        host_mount.write_text("synthetic-podman-mount-secret", encoding="utf-8")
+        hostile_config = self.base / "host-podman-config" / "containers"
+        hostile_config.mkdir(parents=True)
+        (hostile_config / "mounts.conf").write_text(
+            f"{host_mount}:/run/faultweft-host-mounted-secret\n",
+            encoding="utf-8",
+        )
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        host_port = listener.getsockname()[1]
+        (self.root / "conftest.py").write_text(
+            "from pathlib import Path\n"
+            f"Path({str(host_marker)!r}).write_text('conftest-ran')\n",
+            encoding="utf-8",
+        )
+
+        source = f'''\
+import os
+import hashlib
+from pathlib import Path
+import socket
+import subprocess
+
+def test_host_file_and_environment_are_not_visible():
+    host_path = Path({str(host_marker)!r})
+    assert not host_path.exists()
+    try:
+        host_path.read_text()
+    except (FileNotFoundError, PermissionError):
+        pass
+    else:
+        raise AssertionError("host file became readable")
+    try:
+        host_path.write_text("attacked")
+    except (FileNotFoundError, PermissionError):
+        pass
+    assert os.environ.get({host_key!r}) is None
+    assert not Path("/run/faultweft-host-mounted-secret").exists()
+    assert not Path({str(hook_mount)!r}).exists()
+    host_file_hashes = {host_file_hashes!r}
+    for path, expected_hash in host_file_hashes.items():
+        if expected_hash is None:
+            continue
+        try:
+            contents = Path(path).read_bytes()
+        except OSError:
+            continue
+        assert hashlib.sha256(contents).hexdigest() != expected_hash, (
+            "host metadata was copied into the container"
+        )
+
+def test_network_cannot_reach_host_or_external_addresses():
+    for address in (("127.0.0.1", {host_port}), ("192.0.2.1", 9)):
+        try:
+            socket.create_connection(address, timeout=0.2)
+        except OSError:
+            continue
+        raise AssertionError("network connection unexpectedly succeeded")
+    assert set(name for _, name in socket.if_nameindex()).issubset({{"lo"}})
+
+def test_process_count_is_limited():
+    children = []
+    limit_reached = False
+    try:
+        for _ in range(64):
+            try:
+                children.append(
+                    subprocess.Popen(["/bin/sleep", "30"], start_new_session=True)
+                )
+            except OSError:
+                limit_reached = True
+                break
+        assert limit_reached
+        assert len(children) < 40
+    finally:
+        for child in children:
+            child.kill()
+        for child in children:
+            child.wait(timeout=2)
+
+def test_temporary_storage_is_capped():
+    written = 0
+    try:
+        with open("/tmp/fill.bin", "wb") as output:
+            block = b"x" * (1024 * 1024)
+            while written < 24 * 1024 * 1024:
+                try:
+                    output.write(block)
+                    output.flush()
+                    written += len(block)
+                except OSError:
+                    break
+    except OSError:
+        pass
+    assert written <= 16 * 1024 * 1024
+'''
+        with patch.dict(
+            os.environ,
+            {
+                host_key: "synthetic-env-secret",
+                "XDG_CONFIG_HOME": str(self.base / "host-podman-config"),
+            },
+        ):
+            result = self.run_script(source)
+
+        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(host_marker.read_text(encoding="utf-8"), "synthetic-host-secret")
+
+    def test_memory_limit_terminates_only_the_contained_child(self) -> None:
+        source = '''\
+import subprocess
+import sys
+
+def test_memory_exhaustion_is_contained():
+    child = subprocess.run([
+        sys.executable,
+        "-c",
+        "value = bytearray(512 * 1024 * 1024)",
+    ], timeout=10, check=False)
+    assert child.returncode != 0
+'''
+        result = self.run_script(source)
+        self.assertEqual(result.status, "passed", result.stderr)
+
+    def test_stdout_is_bounded_even_when_test_writes_directly_to_pipe(self) -> None:
+        source = '''\
+import os
+
+def test_flood_output():
+    os.write(1, b"x" * 200000)
+'''
+        result = self.run_script(source)
+        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertLessEqual(len(result.stdout.encode("utf-8")), MAX_CAPTURE_BYTES)
+
+    def test_file_descriptor_exhaustion_is_limited(self) -> None:
+        source = '''\
+import os
+
+def test_open_files_are_capped():
+    descriptors = []
+    reached_limit = False
+    try:
+        for _ in range(128):
+            try:
+                descriptors.append(os.open("/dev/null", os.O_RDONLY))
+            except OSError:
+                reached_limit = True
+                break
+        assert reached_limit
+        assert len(descriptors) < 64
+    finally:
+        for descriptor in descriptors:
+            os.close(descriptor)
+'''
+        result = self.run_script(source)
+        self.assertEqual(result.status, "passed", result.stderr)
+
+    def test_cpu_workers_stay_within_one_core_quota(self) -> None:
+        source = '''\
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+def test_cpu_quota_is_enforced():
+    cgroup = Path("/sys/fs/cgroup")
+    before = int(
+        next(
+            line.split()[1]
+            for line in (cgroup / "cpu.stat").read_text().splitlines()
+            if line.startswith("usage_usec ")
+        )
+    )
+    started = time.monotonic()
+    workers = [
+        subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        for _ in range(4)
+    ]
+    try:
+        time.sleep(2)
+    finally:
+        for worker in workers:
+            worker.kill()
+        for worker in workers:
+            worker.wait(timeout=2)
+    elapsed = time.monotonic() - started
+    after = int(
+        next(
+            line.split()[1]
+            for line in (cgroup / "cpu.stat").read_text().splitlines()
+            if line.startswith("usage_usec ")
+        )
+    )
+    assert after - before <= elapsed * 1_300_000 + 250_000
+'''
+        result = self.run_script(source, timeout=10)
+        self.assertEqual(result.status, "passed", result.stderr)
+
+    def test_container_root_and_selected_source_are_not_writable(self) -> None:
+        source = '''\
+from pathlib import Path
+
+def test_read_only_filesystems():
+    for path in (Path("/etc/passwd"), Path("/work/test_faultweft_case.py")):
+        try:
+            path.write_text("attacked")
+        except OSError:
+            continue
+        raise AssertionError(f"unexpected writable path: {path}")
+    marker = Path("/tmp/faultweft-write-probe")
+    marker.write_text("temporary data is allowed")
+    assert marker.read_text() == "temporary data is allowed"
+'''
+        result = self.run_script(source)
+        self.assertEqual(result.status, "passed", result.stderr)
+
+    def test_image_declared_volume_is_not_mounted(self) -> None:
+        source = '''\
+from pathlib import Path
+
+def test_image_volume_is_ignored():
+    mountpoints = {
+        line.split(" - ", 1)[0].split()[4].replace("\\\\040", " ")
+        for line in Path("/proc/self/mountinfo").read_text().splitlines()
+    }
+    assert "/opt/faultweft-image-volume" not in mountpoints
+'''
+        result = self.run_script(source)
+        self.assertEqual(result.status, "passed", result.stderr)
+
+    def test_timeout_removes_the_container_and_its_process_tree(self) -> None:
+        source = '''\
+import subprocess
+import time
+
+def test_process_tree_does_not_end():
+    subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)
+    while True:
+        time.sleep(1)
+'''
+        result = self.run_script(source, timeout=2)
+        self.assertEqual(result.status, "timed_out", result.stderr)
+
+    def test_symlink_escape_is_rejected_before_process_start(self) -> None:
+        outside = self.base / "outside.py"
+        outside.write_text("def test_noop(): pass\n", encoding="utf-8")
+        linked = self.root / "test_link.py"
+        try:
+            linked.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation is unavailable")
+
+        with patch("faultweft.sandbox.subprocess.Popen") as process_start:
+            result = run_untrusted_test(
+                linked,
+                untrusted_root=self.root,
+                image_id=self.image_id,
+                approved=True,
+            )
+
+        self.assertEqual(result.status, "invalid_path")
+        self.assertFalse(result.started)
+        process_start.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

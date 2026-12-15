@@ -266,7 +266,7 @@ The current plan and task status are maintained in [DEVELOPMENT_ROADMAP.md](DEVE
 
 ## Security
 
-Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. Execution of untrusted agent code is out of scope until a dedicated sandbox exists.
+Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. FaultWeft has an experimental Linux-only rootless Podman backend for one untrusted test file; it is not part of the MVP release, and Windows/macOS currently refuse untrusted execution. The container shares the host Linux kernel, so this does not protect against kernel or container-runtime escapes. Treat the backend as unavailable until the Linux sandbox attack job passes in CI.
 
 ## License
 
