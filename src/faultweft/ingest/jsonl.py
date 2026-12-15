@@ -17,7 +17,6 @@ from faultweft.ingest._file_reader import (
 from faultweft.models import AgentEvent, Trace
 from faultweft.redaction import (
     _redact_payload,
-    _redacted_event_identifiers,
     _resolve_policy,
 )
 from faultweft.serialization import (
