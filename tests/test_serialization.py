@@ -160,7 +160,7 @@ class SerializationTests(unittest.TestCase):
             "[REDACTED]",
         )
         self.assertEqual(serialized["metadata"]["password"], "[REDACTED]")
-        self.assertEqual(serialized["events"][0]["payload"]["message"], "token=visible-text")
+        self.assertEqual(serialized["events"][0]["payload"]["message"], "[REDACTED]")
         self.assertEqual(trace.events[0].payload["request"]["Authorization"], "Bearer secret-value")
 
     def test_supported_schema_versions_are_explicit(self) -> None:

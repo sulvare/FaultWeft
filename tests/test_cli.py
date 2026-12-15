@@ -980,17 +980,35 @@ class CliTests(unittest.TestCase):
     def test_sanitize_writes_a_redacted_copy(self) -> None:
         source = self.folder / "input.json"
         output = self.folder / "sanitized.jsonl"
-        source.write_text(trace_to_json(make_trace()), encoding="utf-8")
+        output_without_text_scan = self.folder / "field-only.jsonl"
+        raw_json = trace_to_json(make_trace()).replace(
+            "synthetic secret text",
+            "token=synthetic-cli-secret",
+        )
+        source.write_text(raw_json, encoding="utf-8")
 
         code, stdout, stderr = self.run_cli("sanitize", str(source), "--output", str(output))
 
         self.assertEqual(code, 0)
         self.assertIn("Sanitized trace written", stdout)
+        self.assertIn("best-effort", stdout)
         self.assertEqual(stderr, "")
         written = output.read_text(encoding="utf-8")
-        self.assertIn("synthetic secret text", written)
+        self.assertNotIn("synthetic-cli-secret", written)
         self.assertNotIn("synthetic-api-key", written)
         self.assertIn("[REDACTED]", written)
+
+        code, stdout, stderr = self.run_cli(
+            "sanitize",
+            str(source),
+            "--output",
+            str(output_without_text_scan),
+            "--no-scan-text",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("scanning is disabled", stdout)
+        self.assertEqual(stderr, "")
+        self.assertIn("synthetic-cli-secret", output_without_text_scan.read_text(encoding="utf-8"))
 
     def test_analyze_reports_error_evidence_without_payload(self) -> None:
         trace = make_trace()

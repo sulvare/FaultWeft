@@ -67,16 +67,28 @@ from faultweft.serialization import (
     trace_to_json,
 )
 from faultweft.redaction import (
+    DEFAULT_TEXT_SECRET_PATTERNS,
     DEFAULT_SENSITIVE_FIELDS,
+    REDACTION_WARNING_MESSAGES,
     RedactionError,
     RedactionPolicy,
+    TextSecretPattern,
+    redact_text,
     redact_trace,
+    redaction_warnings,
+)
+from faultweft.retention import (
+    RetentionError,
+    RetentionPolicy,
+    RetentionResult,
+    cleanup_expired_trace_files,
 )
 
 __all__ = [
     "AgentEvent",
     "DEFAULT_MAX_TRACE_BYTES",
     "DEFAULT_SENSITIVE_FIELDS",
+    "DEFAULT_TEXT_SECRET_PATTERNS",
     "EventKind",
     "ComparisonIssue",
     "ComparisonStatus",
@@ -115,12 +127,17 @@ __all__ = [
     "RegressionTestPreview",
     "RegressionPreviewError",
     "RegressionTestWriteError",
+    "RetentionError",
+    "RetentionPolicy",
+    "RetentionResult",
     "TrustedTestResult",
     "preview_regression_test",
     "run_trusted_test",
     "write_regression_test_preview",
     "RedactionError",
     "RedactionPolicy",
+    "REDACTION_WARNING_MESSAGES",
+    "TextSecretPattern",
     "trace_from_dict",
     "trace_from_json",
     "trace_from_jsonl",
@@ -133,6 +150,9 @@ __all__ = [
     "read_trace_jsonl_file",
     "read_trace_file",
     "redact_trace",
+    "redact_text",
+    "redaction_warnings",
+    "cleanup_expired_trace_files",
     "analyze_trace",
     "write_trace_file",
 ]

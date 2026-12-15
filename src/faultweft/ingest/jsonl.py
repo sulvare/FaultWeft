@@ -18,6 +18,7 @@ from faultweft.models import AgentEvent, Trace
 from faultweft.redaction import (
     _redact_payload,
     _resolve_policy,
+    redact_text,
 )
 from faultweft.serialization import (
     SCHEMA_VERSION,
@@ -134,7 +135,7 @@ class _TraceJsonlEncoder:
                 )
             record["correlation_id"] = self._correlation_ids[event.correlation_id]
         if event.source is not None:
-            record["source"] = event.source
+            record["source"] = redact_text(event.source, policy=self._policy)
         if event.parent_event_id is not None:
             try:
                 record["parent_event_id"] = self._event_ids[event.parent_event_id]
@@ -145,7 +146,7 @@ class _TraceJsonlEncoder:
         if event.duration_ms is not None:
             record["duration_ms"] = event.duration_ms
         if event.status is not None:
-            record["status"] = event.status
+            record["status"] = redact_text(event.status, policy=self._policy)
         return _encode_line(record) + "\n"
 
 
