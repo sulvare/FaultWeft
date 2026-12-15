@@ -2,9 +2,15 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
+## 2026-12-15 — Проверка настроек выпуска
+
+- GitHub распознаёт Apache-2.0 для репозитория.
+- Проверка настроек защиты `main` через GitHub API вернула `403`: для приватного репозитория GitHub требует Pro или публичную видимость. Защита ветки и обязательность проверок слияния остаются неподтверждёнными; видимость репозитория не менялась.
+- В [политике формата трассы](docs/TRACE_FORMAT.md) уже закреплена поддержка числовых v1–v3 и строковой `1.0` на всём протяжении `0.1.x`, запись только в `1.0` и правила объявления устаревания. Добавлено точное предложение для стабильной линейки; до `1.0` его должен утвердить владелец проекта.
+
 ## 2026-12-15 — SDK и запись JSONL P9
 
-**P9 проверен локально; Linux и Windows CI прошли, macOS job ожидает runner**
+**P9 слит через PR #10 в `codex/analyzer-p4-p6-20261215`; Linux и Windows прошли, macOS job ожидает runner**
 
 - Добавлен `TraceSession`: начало запуска, запись типизированных событий, snapshot, завершение и context manager; при исключении он сохраняет `run_finished` со статусом `failed`, не включая текст исключения.
 - Сеанс записывает по одной очищенной JSONL-строке во временный `.partial`; готовый файл одного запуска публикуется без перезаписи после `finish()`. Добавлены поля correlation/source/parent/duration/status и проверки связей.
@@ -15,16 +21,15 @@
 - Доступные unittest: **325 passed, 6 skipped**. `test_langchain_adapter.py` не запускался, так как в среде нет `pytest`; пакеты не устанавливались.
 - `python examples/sdk_jsonl_session.py <временный путь>` создал валидный файл из **4 строк**.
 - `python -m compileall -q src tests examples` и `git diff --check` прошли.
-- Run #71 выявил неиспользуемый импорт, а run #74 — несовпадение типа `TraceSession.__exit__`; обе причины исправлены. Run #75 прошёл Ruff, форматирование, mypy, pytest, сборку и smoke test на Linux Python 3.11/3.12; Windows CLI smoke tests прошли. macOS CLI job ещё ожидает runner.
+- Run #71 выявил неиспользуемый импорт, а run #74 — несовпадение типа `TraceSession.__exit__`; обе причины исправлены. Run #77 прошёл Ruff, форматирование, mypy, pytest, сборку и smoke test на Linux Python 3.11/3.12; Windows CLI smoke tests прошли. macOS CLI job ещё ожидает runner.
 
 **Осталось**
 
-- Дождаться macOS CLI job в run #75; локально pytest, Ruff и mypy отсутствуют, пакеты не устанавливались.
-- Локально pytest, Ruff и mypy отсутствуют; внешние зависимости не устанавливались.
+- Дождаться macOS CLI job в run #77; локально pytest, Ruff и mypy отсутствуют, пакеты не устанавливались.
 
 ## 2026-12-15 — Регрессионный цикл P8
 
-**Опубликовано в draft PR #8; основные CI-проверки прошли, macOS CLI ожидает runner**
+**PR #8 слит в интеграционную ветку; Linux и Windows CI прошли, macOS job run #64 отменён**
 
 - Запись preview-шаблона проверяет канонический путь под `--test-root` (по умолчанию `tests`), отклоняет `..` и не разрешает выход через symlink.
 - Добавлен API `run_trusted_test` и CLI `run-test`: до подтверждения проверяется и показывается абсолютный путь теста и trusted root; требуется TTY и точный ответ `run`.
@@ -35,14 +40,14 @@
 **Проверено локально на Windows**
 
 - Доступные unittest-модули, кроме необязательного `test_langchain_adapter.py`: **320 passed, 6 skipped**. Два P8 integration теста пропущены, потому что pytest не установлен.
-- GitHub Actions run #64: Linux Python 3.11 и 3.12 прошли Ruff, форматирование, mypy, **327 pytest tests и 112 subtests**, сборку wheel и smoke test. Windows CLI tests прошли; macOS CLI job ещё в очереди.
+- GitHub Actions run #64: Linux Python 3.11 и 3.12 прошли Ruff, форматирование, mypy, **327 pytest tests и 112 subtests**, сборку wheel и smoke test. Windows CLI tests прошли; macOS CLI job отменён.
 - `python -m compileall -q src tests examples` — прошёл.
 - `git diff --check` — прошёл.
 - Проверено 32 локальные Markdown-ссылки в 8 обновлённых документах — все цели существуют.
 
 **Осталось**
 
-- Run #62 выявил несоответствие Ruff-format и Windows-ожидание короткого имени временной папки; обе причины исправлены и run #64 подтвердил Linux и Windows. На этой машине отсутствуют pytest, Ruff и mypy; осталось дождаться macOS CLI job.
+- Run #62 выявил несоответствие Ruff-format и Windows-ожидание короткого имени временной папки; обе причины исправлены и run #64 подтвердил Linux и Windows. На этой машине отсутствуют pytest, Ruff и mypy; macOS-проверка остаётся неподтверждённой.
 - Runner разрешает только явно выбранный доверенный код, но не изолирует файловую систему и сеть; sandbox и запуск недоверенных тестов остаются отдельным этапом.
 
 ## 2026-12-15 — Сравнение replay P7
