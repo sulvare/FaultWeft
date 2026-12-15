@@ -8,6 +8,7 @@ import math
 import sys
 from collections import Counter
 from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -31,7 +32,7 @@ from faultweft.ingest._file_reader import TraceFileError
 from faultweft.ingest.files import read_trace_file, write_trace_file
 from faultweft.models import EventKind, Trace
 from faultweft.regression import RegressionPreviewError, preview_regression_test
-from faultweft.redaction import redact_trace
+from faultweft.redaction import RedactionPolicy, redact_trace, redaction_warnings
 from faultweft.regression_files import (
     RegressionTestWriteError,
     write_regression_test_preview,
@@ -41,6 +42,7 @@ from faultweft.regression_runner import (
     resolve_trusted_test_target,
     run_trusted_test,
 )
+from faultweft.retention import RetentionError, RetentionPolicy, cleanup_expired_trace_files
 from faultweft.serialization import SCHEMA_VERSION, TraceFormatError
 
 EXIT_SUCCESS = 0
@@ -693,6 +695,28 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="new .json or .jsonl output file (existing files are not overwritten)",
     )
+    sanitize.add_argument(
+        "--no-scan-text",
+        action="store_true",
+        help="disable best-effort scanning of free-text values",
+    )
+
+    cleanup = commands.add_parser(
+        "cleanup-traces",
+        help="preview or delete expired trace files in one local directory",
+    )
+    cleanup.add_argument("directory", help="one existing folder; nested folders are not scanned")
+    cleanup.add_argument(
+        "--older-than-days",
+        type=int,
+        required=True,
+        help="retention period in days (1-36500), based on last modification time",
+    )
+    cleanup.add_argument(
+        "--apply",
+        action="store_true",
+        help="delete the listed files; without this flag the command only previews",
+    )
 
     return parser
 
@@ -703,6 +727,45 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(argv) if argv is not None else sys.argv[1:]
     _PARSER_ERROR_FORMAT = _requested_format(arguments)
     args = _build_parser().parse_args(arguments)
+
+    if args.command == "cleanup-traces":
+        if not 1 <= args.older_than_days <= 36500:
+            return _emit_argument_error("--older-than-days must be between 1 and 36500")
+        retention_policy = RetentionPolicy(max_age=timedelta(days=args.older_than_days))
+        try:
+            cleanup_result = cleanup_expired_trace_files(
+                args.directory,
+                policy=retention_policy,
+                dry_run=not args.apply,
+            )
+        except RetentionError:
+            return _emit_error(
+                "Trace cleanup could not access the selected folder",
+                output_format="text",
+                code="RETENTION.DIRECTORY_INVALID",
+                exit_code=EXIT_FILE_ERROR,
+            )
+        if cleanup_result.dry_run:
+            print(
+                f"Dry run: {len(cleanup_result.candidates)} expired trace files would be removed. "
+                "Pass --apply to delete them."
+            )
+        else:
+            print(
+                f"Cleanup finished: {len(cleanup_result.deleted)} deleted, "
+                f"{len(cleanup_result.failed)} failed."
+            )
+        for name in cleanup_result.candidates:
+            print(f"  {name}")
+        if cleanup_result.skipped_links:
+            print(f"Skipped links: {cleanup_result.skipped_links}.")
+        if cleanup_result.skipped_changed:
+            print(f"Skipped changed files: {cleanup_result.skipped_changed}.")
+        if cleanup_result.failed:
+            print(f"Could not inspect or remove {len(cleanup_result.failed)} files.")
+            for name in cleanup_result.failed:
+                print(f"  Failed: {name}")
+        return EXIT_FILE_ERROR if cleanup_result.failed else EXIT_SUCCESS
 
     if args.command == "compare":
         traces: list[Trace] = []
@@ -765,7 +828,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print("Test not run.")
             return EXIT_SUCCESS
 
-        result = run_trusted_test(
+        test_result = run_trusted_test(
             target.path,
             trusted_root=target.root,
             approved=True,
@@ -775,32 +838,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(
                 _json_text(
                     {
-                        "status": result.status,
-                        "exit_code": result.exit_code,
-                        "duration_seconds": result.duration_seconds,
-                        "stdout": result.stdout,
-                        "stderr": result.stderr,
+                        "status": test_result.status,
+                        "exit_code": test_result.exit_code,
+                        "duration_seconds": test_result.duration_seconds,
+                        "stdout": test_result.stdout,
+                        "stderr": test_result.stderr,
                     }
                 ),
                 end="",
             )
         else:
-            print(f"Regression test: {result.status}")
-            if result.exit_code is not None:
-                print(f"Exit code: {result.exit_code}")
-            print(f"Duration: {result.duration_seconds:.3f}s")
-            if result.stdout:
-                print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
-            if result.stderr:
+            print(f"Regression test: {test_result.status}")
+            if test_result.exit_code is not None:
+                print(f"Exit code: {test_result.exit_code}")
+            print(f"Duration: {test_result.duration_seconds:.3f}s")
+            if test_result.stdout:
+                print(test_result.stdout, end="" if test_result.stdout.endswith("\n") else "\n")
+            if test_result.stderr:
                 print(
-                    result.stderr,
+                    test_result.stderr,
                     file=sys.stderr,
-                    end="" if result.stderr.endswith("\n") else "\n",
+                    end="" if test_result.stderr.endswith("\n") else "\n",
                 )
 
-        if result.status == "passed":
+        if test_result.status == "passed":
             return EXIT_SUCCESS
-        if result.status in {"failed", "timed_out"}:
+        if test_result.status in {"failed", "timed_out"}:
             return EXIT_TEST_FAILED
         codes = {
             "runner_unavailable": "TEST.RUNNER_UNAVAILABLE",
@@ -809,12 +872,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             "invalid_path": "TEST.PATH_INVALID",
             "invalid_timeout": "TEST.TIMEOUT_INVALID",
         }
-        if result.status in {"runner_unavailable", "runner_error", "invalid_path"}:
+        if test_result.status in {"runner_unavailable", "runner_error", "invalid_path"}:
             return EXIT_FILE_ERROR
         return _emit_error(
             "Test could not be run",
             output_format=args.output_format,
-            code=codes.get(result.status, "TEST.RUNNER_ERROR"),
+            code=codes.get(test_result.status, "TEST.RUNNER_ERROR"),
             exit_code=EXIT_FILE_ERROR,
         )
 
@@ -872,11 +935,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_SUCCESS
 
     if args.command == "sanitize":
+        redaction_policy = RedactionPolicy(scan_text=not args.no_scan_text)
         try:
-            byte_count = write_trace_file(trace, args.output)
+            byte_count = write_trace_file(trace, args.output, policy=redaction_policy)
         except (TraceFileError, TraceFormatError) as exc:
             return _emit_trace_error(exc, "text")
         print(f"Sanitized trace written ({byte_count} bytes).")
+        for warning in redaction_warnings(redaction_policy):
+            print(f"Warning: {warning}")
         return EXIT_SUCCESS
 
     if args.command == "preview-test":
@@ -1040,6 +1106,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Preview only: not saved or executed; review required")
         else:
             print("Preview only: not executed; review required before saving")
+        for warning in redaction_warnings():
+            print(f"Privacy warning: {warning}")
         print(f"Finding: {preview.finding_id}")
         print(f"Explanation: {preview.explanation}")
         print(preview.source)

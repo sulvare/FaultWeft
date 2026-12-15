@@ -29,7 +29,7 @@ FaultWeft is being built around a small feedback loop:
 
 ## Current scope
 
-The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names in event payloads and trace metadata and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `"1.0"` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, compares replay behavior between two traces, previews pytest skeletons for supported structural invariants, and can run one explicitly approved trusted local test.
+The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names, scan string values with configurable best-effort patterns, and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `1.0` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, previews or explicitly removes expired local trace files, reports supported failure signals, checks explicitly declared tool and argument constraints, compares replay behavior between two traces, previews pytest skeletons for supported structural invariants, and can run one explicitly approved trusted local test.
 
 ```python
 from faultweft import EventKind, TraceRecorder, write_trace_file
@@ -115,7 +115,7 @@ print(result_payload)
 replay.assert_complete()  # Fails if the test skipped a recorded tool call.
 ```
 
-Replay is synchronous and stays in memory. A shared replay session serializes calls so concurrent handlers cannot consume the same recorded call twice. The callback does not run code or make network calls, and its result mapping is read-only. It matches against the original recorded request and returns a copy with known sensitive fields redacted and IDs replaced. Redaction only recognizes configured field names; it does not scan free text, unknown fields, or timestamps. Raw values remain in the original in-memory trace.
+Replay is synchronous and stays in memory. A shared replay session serializes calls so concurrent handlers cannot consume the same recorded call twice. The callback does not run code or make network calls, and its result mapping is read-only. It matches against the original recorded request and returns a copy with known sensitive fields and recognizable secret-shaped text redacted, and IDs replaced. Text scanning is best-effort: unknown, encoded, split, or obfuscated secrets may remain, and ordinary examples may be redacted. Review output before sharing it. `RedactionPolicy` lets callers configure trusted patterns; raw values remain in the original in-memory trace. Timestamps and structural key names are not scanned.
 
 ## Compare replay behavior
 
@@ -143,7 +143,7 @@ The callback captures structured JSON-compatible tool inputs and results, but no
 
 CI exercises a real `create_agent` tool loop using a deterministic local model stub. No provider, API key, or live smoke test is used.
 
-The adapter keeps callback arguments and results in memory without redaction. Public serialization and replay output are redacted, but unknown field names and secrets embedded in free text can remain. Use synthetic or sanitized input and avoid logging or printing raw in-memory traces.
+The adapter keeps callback arguments and results in memory without redaction. Public serialization and replay output run field-name and best-effort text redaction, but unknown, encoded, split, or obfuscated secrets can remain and ordinary examples can be redacted. Use synthetic or sanitized input, review output, and avoid logging or printing raw in-memory traces.
 
 ## Regression test preview
 
@@ -247,6 +247,8 @@ python -m faultweft report examples/error_trace.jsonl
 python -m faultweft report examples/error_trace.jsonl --format json
 python -m faultweft compare examples/sample_trace.jsonl examples/sample_trace.jsonl --format json
 python -m faultweft sanitize examples/sample_trace.jsonl --output sample_trace.clean.jsonl
+python -m faultweft cleanup-traces ./traces --older-than-days 30
+# Add --apply only after reviewing the preview to delete the listed files.
 python -m faultweft analyze examples/error_trace.jsonl
 python -m faultweft analyze examples/tool_failure_trace.json
 python -m faultweft analyze examples/missing_tool_result_trace.json
@@ -270,7 +272,7 @@ The current plan and task status are maintained in [DEVELOPMENT_ROADMAP.md](DEVE
 
 ## Security
 
-Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. Execution of untrusted agent code is out of scope until a dedicated sandbox exists.
+Text redaction is a best-effort heuristic, not a guarantee; it can miss secrets and can redact harmless examples. Review sanitized output before sharing it. Trace retention is never automatic: `cleanup-traces` scans one selected folder without entering subfolders and previews candidates by default; `--apply` removes the listed expired files. File removal is not secure or cryptographic erasure. Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. Execution of untrusted agent code is out of scope until a dedicated sandbox exists.
 
 ## License
 

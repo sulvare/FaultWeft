@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from faultweft.ingest._atomic_writer import AtomicWriteError, write_new_file
+from faultweft.redaction import RedactionPolicy, redact_text
 from faultweft.regression import RegressionTestPreview
 
 DEFAULT_MAX_TEST_BYTES = 1_048_576
@@ -21,6 +22,7 @@ def write_regression_test_preview(
     *,
     allowed_root: str | Path | None = None,
     max_bytes: int = DEFAULT_MAX_TEST_BYTES,
+    policy: RedactionPolicy | None = None,
 ) -> int:
     """Write preview source to a new `.py` file without overwriting anything.
 
@@ -41,7 +43,7 @@ def write_regression_test_preview(
     )
 
     try:
-        content = preview.source.encode("utf-8")
+        content = redact_text(preview.source, policy=policy).encode("utf-8")
     except UnicodeEncodeError:
         raise RegressionTestWriteError("cannot encode test preview") from None
     if len(content) > max_bytes:

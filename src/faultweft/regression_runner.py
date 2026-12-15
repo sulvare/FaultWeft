@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
 
+from faultweft.redaction import redact_text
 from faultweft.regression_files import _resolve_allowed_test_path
 
 TestRunStatus = Literal[
@@ -34,25 +35,9 @@ TestRunStatus = Literal[
 MAX_TEST_TIMEOUT_SECONDS = 300
 MAX_CAPTURE_BYTES = 16_384
 
-_PRIVATE_KEY = re.compile(
-    r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
-    re.IGNORECASE | re.DOTALL,
-)
 _INCOMPLETE_PRIVATE_KEY = re.compile(
     r"-----BEGIN [^-]*PRIVATE KEY-----.*\Z",
     re.IGNORECASE | re.DOTALL,
-)
-_BEARER = re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+")
-_CREDENTIAL = re.compile(
-    r"(?i)\b(api[_-]?key|access[_-]?token|auth(?:orization)?|"
-    r"aws[_-]?secret[_-]?access[_-]?key|bearer[_-]?token|client[_-]?secret|"
-    r"cookie|credentials?|id[_-]?token|openai[_-]?api[_-]?key|password|"
-    r"private[_-]?key|refresh[_-]?token|secret[_-]?access[_-]?key|secret|"
-    r"session[_-]?token|set[_-]?cookie|token|x[_-]?api[_-]?key)"
-    r"\b(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"
-)
-_COMMON_TOKEN = re.compile(
-    r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"
 )
 
 
@@ -274,12 +259,10 @@ def _safe_child_environment() -> dict[str, str]:
 
 
 def _clean_output(value: str, *, truncated: bool = False) -> str:
-    cleaned = _PRIVATE_KEY.sub("[REDACTED PRIVATE KEY]", value)
+    cleaned = value
     if truncated:
         cleaned = _INCOMPLETE_PRIVATE_KEY.sub("[REDACTED PRIVATE KEY]", cleaned)
-    cleaned = _BEARER.sub(r"\1[REDACTED]", cleaned)
-    cleaned = _CREDENTIAL.sub(r"\1\2[REDACTED]", cleaned)
-    cleaned = _COMMON_TOKEN.sub("[REDACTED TOKEN]", cleaned)
+    cleaned = redact_text(cleaned)
     encoded = cleaned.encode("utf-8")
     marker = "\n[output truncated]"
     if truncated or len(encoded) > MAX_CAPTURE_BYTES:

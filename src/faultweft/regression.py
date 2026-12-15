@@ -22,7 +22,7 @@ from faultweft.analysis import (
     analyze_trace,
 )
 from faultweft.models import Trace
-from faultweft.redaction import redact_trace
+from faultweft.redaction import RedactionPolicy, redact_text, redact_trace
 
 
 class RegressionPreviewError(ValueError):
@@ -88,6 +88,8 @@ def preview_regression_test(
     trace: Trace,
     finding: Finding,
     invariant: TraceInvariant,
+    *,
+    policy: RedactionPolicy | None = None,
 ) -> RegressionTestPreview:
     """Build a local pytest skeleton for one verified structural invariant.
 
@@ -106,7 +108,7 @@ def preview_regression_test(
     rule_id, explanation = rule_details
     if not isinstance(finding.finding_id, str) or not finding.finding_id:
         raise RegressionPreviewError("the finding could not be verified against this trace")
-    sanitized_trace = redact_trace(trace)
+    sanitized_trace = redact_trace(trace, policy=policy)
     if finding.rule_id != rule_id or finding.run_id != sanitized_trace.run_id:
         raise RegressionPreviewError("the finding could not be verified against this trace")
 
@@ -151,7 +153,7 @@ def preview_regression_test(
             f"{explanation} Configured invariant settings may appear in source; "
             "trace payload values are excluded."
         ),
-        source=source,
+        source=redact_text(source, policy=policy),
     )
 
 
