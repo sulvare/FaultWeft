@@ -30,7 +30,9 @@ class RegressionTestFileWriterTests(unittest.TestCase):
         source = f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
         destination = self.folder / "test_preview.py"
 
-        byte_count = write_regression_test_preview(make_preview(source), destination)
+        byte_count = write_regression_test_preview(
+            make_preview(source), destination, allowed_root=self.folder
+        )
 
         self.assertEqual(destination.read_text(encoding="utf-8"), source)
         self.assertEqual(byte_count, len(source.encode("utf-8")))
@@ -42,7 +44,7 @@ class RegressionTestFileWriterTests(unittest.TestCase):
         destination.write_text("keep this", encoding="utf-8")
 
         with self.assertRaisesRegex(RegressionTestWriteError, "already exists"):
-            write_regression_test_preview(make_preview(), destination)
+            write_regression_test_preview(make_preview(), destination, allowed_root=self.folder)
 
         self.assertEqual(destination.read_text(encoding="utf-8"), "keep this")
 
@@ -50,7 +52,7 @@ class RegressionTestFileWriterTests(unittest.TestCase):
         destination = self.folder / "preview.txt"
 
         with self.assertRaisesRegex(RegressionTestWriteError, "extension"):
-            write_regression_test_preview(make_preview(), destination)
+            write_regression_test_preview(make_preview(), destination, allowed_root=self.folder)
 
         self.assertFalse(destination.exists())
         self.assertEqual(list(self.folder.iterdir()), [])
@@ -59,15 +61,17 @@ class RegressionTestFileWriterTests(unittest.TestCase):
         destination = self.folder / "test_preview.py"
 
         with self.assertRaisesRegex(RegressionTestWriteError, "byte limit"):
-            write_regression_test_preview(make_preview("# long source\n"), destination, max_bytes=4)
+            write_regression_test_preview(
+                make_preview("# long source\n"), destination, allowed_root=self.folder, max_bytes=4
+            )
 
         self.assertFalse(destination.exists())
 
     def test_does_not_create_missing_parent_directory(self) -> None:
         destination = self.folder / "missing" / "test_preview.py"
 
-        with self.assertRaisesRegex(RegressionTestWriteError, "cannot write"):
-            write_regression_test_preview(make_preview(), destination)
+        with self.assertRaisesRegex(RegressionTestWriteError, "inside the allowed"):
+            write_regression_test_preview(make_preview(), destination, allowed_root=self.folder)
 
         self.assertFalse(destination.parent.exists())
 
@@ -94,7 +98,7 @@ class RegressionTestFileWriterTests(unittest.TestCase):
             side_effect=lambda descriptor, _mode: PartialWriter(descriptor),
         ):
             with self.assertRaises(RegressionTestWriteError):
-                write_regression_test_preview(make_preview(), destination)
+                write_regression_test_preview(make_preview(), destination, allowed_root=self.folder)
 
         self.assertFalse(destination.exists())
         self.assertEqual(list(self.folder.iterdir()), [])
@@ -120,7 +124,7 @@ class RegressionTestFileWriterTests(unittest.TestCase):
 
         with patch.object(Path, "unlink", new=fail_temporary_unlink):
             with self.assertRaises(RegressionTestWriteError) as context:
-                write_regression_test_preview(make_preview(), destination)
+                write_regression_test_preview(make_preview(), destination, allowed_root=self.folder)
 
         self.assertTrue(destination.is_file())
         self.assertEqual(len(temporary_paths), 1)
@@ -136,6 +140,23 @@ class RegressionTestFileWriterTests(unittest.TestCase):
         error = AtomicWriteError(already_exists=True)
         self.assertNotIn(str(self.folder), str(error))
         self.assertNotIn("reviewed test source", str(error))
+
+    def test_refuses_path_outside_allowed_root(self) -> None:
+        destination = self.folder.parent / f"{self.folder.name}-outside.py"
+
+        with self.assertRaisesRegex(RegressionTestWriteError, "inside the allowed"):
+            write_regression_test_preview(make_preview(), destination, allowed_root=self.folder)
+
+        self.assertFalse(destination.exists())
+
+    def test_refuses_parent_traversal_even_when_resolved_path_is_inside(self) -> None:
+        (self.folder / "nested").mkdir()
+        destination = self.folder / "nested" / ".." / "test_preview.py"
+
+        with self.assertRaisesRegex(RegressionTestWriteError, "inside the allowed"):
+            write_regression_test_preview(make_preview(), destination, allowed_root=self.folder)
+
+        self.assertFalse((self.folder / "test_preview.py").exists())
 
 
 if __name__ == "__main__":

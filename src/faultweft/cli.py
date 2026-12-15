@@ -26,6 +26,7 @@ from faultweft.analysis import (
     TraceInvariant,
     analyze_trace,
 )
+from faultweft.comparison import ReplayComparison, ReplayComparisonError, compare_traces
 from faultweft.ingest._file_reader import TraceFileError
 from faultweft.ingest.files import read_trace_file, write_trace_file
 from faultweft.models import EventKind, Trace
@@ -35,10 +36,16 @@ from faultweft.regression_files import (
     RegressionTestWriteError,
     write_regression_test_preview,
 )
+from faultweft.regression_runner import (
+    TrustedTestPathError,
+    resolve_trusted_test_target,
+    run_trusted_test,
+)
 from faultweft.serialization import SCHEMA_VERSION, TraceFormatError
 
 EXIT_SUCCESS = 0
 EXIT_VALIDATION_ERROR = 2
+EXIT_TEST_FAILED = 1
 EXIT_FILE_ERROR = 3
 EXIT_UNSUPPORTED_SCHEMA = 4
 EXIT_USAGE_ERROR = 64
@@ -410,10 +417,70 @@ def _bounded_report(
     return report, output
 
 
+def _bounded_comparison(comparison: ReplayComparison, output_format: str) -> str:
+    """Format a privacy-safe comparison report within the CLI output limit."""
+    data = comparison.to_dict()
+    if output_format == "json":
+        report = {
+            **data,
+            "differences": [],
+            "issues": [],
+            "truncated": False,
+            "max_output_bytes": MAX_REPORT_BYTES,
+        }
+        selected_size = len(_json_text(report).encode("utf-8"))
+        stopped = False
+        for key in ("differences", "issues"):
+            for item in data[key]:
+                item_size = len(
+                    json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                )
+                delta = item_size + (1 if report[key] else 0)
+                if selected_size + delta > MAX_REPORT_BYTES:
+                    stopped = True
+                    break
+                report[key].append(item)
+                selected_size += delta
+            if stopped:
+                break
+        report["truncated"] = stopped
+        return _json_text(report)
+
+    lines = [
+        f"Replay comparison: {data['status']}",
+        f"Differences: {data['difference_count']}",
+        f"Incomplete trace conditions: {data['issue_count']}",
+    ]
+    detail_lines = [
+        f"  {item['category']} (baseline step {item['baseline_step_index']}, "
+        f"candidate step {item['candidate_step_index']})"
+        for item in data["differences"]
+    ]
+    detail_lines.extend(
+        f"  incomplete {item['side']}: {item['code']} (step {item['step_index']})"
+        for item in data["issues"]
+    )
+    output = "\n".join(lines) + "\n"
+    selected_size = len(output.encode("utf-8"))
+    for detail in detail_lines:
+        block = detail + "\n"
+        block_size = len(block.encode("utf-8"))
+        if selected_size + block_size > MAX_REPORT_BYTES:
+            output += f"Output truncated at {MAX_REPORT_BYTES} bytes.\n"
+            break
+        output += block
+        selected_size += block_size
+    if len(output.encode("utf-8")) > MAX_REPORT_BYTES:
+        return (
+            f"Replay comparison: {data['status']}\nOutput truncated at {MAX_REPORT_BYTES} bytes.\n"
+        )
+    return output
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _FaultWeftArgumentParser(
         prog="faultweft",
-        description="Validate, inspect, analyze, and sanitize local AI-agent traces.",
+        description="Validate, inspect, analyze, compare, and sanitize local AI-agent traces.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -494,6 +561,20 @@ def _build_parser() -> argparse.ArgumentParser:
                 help="require a correlated TOOL_A result with STATUS before each TOOL_B call",
             )
 
+    compare = commands.add_parser(
+        "compare",
+        help="compare replay behavior in two local traces",
+    )
+    compare.add_argument("baseline_file", help="baseline .json or .jsonl trace")
+    compare.add_argument("candidate_file", help="candidate .json or .jsonl trace")
+    compare.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        dest="output_format",
+        help="choose human-readable text or machine-readable JSON",
+    )
+
     report = commands.add_parser("report", help="create a bounded trace and findings report")
     report.add_argument("trace_file", help="path to a .json or .jsonl trace")
     report.add_argument(
@@ -519,6 +600,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--write",
         metavar="PATH.py",
         help="prompt before saving the preview to a new .py file",
+    )
+    preview.add_argument(
+        "--test-root",
+        default="tests",
+        help="allowed directory for --write (default: tests)",
     )
     preview_options = preview.add_mutually_exclusive_group(required=True)
     preview_options.add_argument(
@@ -573,6 +659,30 @@ def _build_parser() -> argparse.ArgumentParser:
         help="check a numeric argument range; leave MIN or MAX empty for an open bound",
     )
 
+    run_test = commands.add_parser(
+        "run-test",
+        help="run one explicitly approved trusted local pytest file",
+    )
+    run_test.add_argument("test_file", help="one .py test file inside --trusted-root")
+    run_test.add_argument(
+        "--trusted-root",
+        required=True,
+        help="directory containing test code you trust",
+    )
+    run_test.add_argument(
+        "--timeout",
+        type=int,
+        default=30,
+        help="maximum run time in seconds (1-300; default: 30)",
+    )
+    run_test.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        dest="output_format",
+        help="choose human-readable text or machine-readable JSON",
+    )
+
     sanitize = commands.add_parser(
         "sanitize",
         help="write a redacted copy of a trace to a new file",
@@ -593,6 +703,120 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(argv) if argv is not None else sys.argv[1:]
     _PARSER_ERROR_FORMAT = _requested_format(arguments)
     args = _build_parser().parse_args(arguments)
+
+    if args.command == "compare":
+        traces: list[Trace] = []
+        for path in (args.baseline_file, args.candidate_file):
+            try:
+                traces.append(read_trace_file(path))
+            except (TraceFileError, TraceFormatError) as exc:
+                return _emit_trace_error(exc, args.output_format)
+        try:
+            comparison = compare_traces(traces[0], traces[1])
+        except ReplayComparisonError:
+            return _emit_error(
+                "Trace comparison could not be completed",
+                output_format=args.output_format,
+                code="COMPARE.INVALID_TRACE",
+                exit_code=EXIT_VALIDATION_ERROR,
+            )
+        print(_bounded_comparison(comparison, args.output_format), end="")
+        return EXIT_SUCCESS
+
+    if args.command == "run-test":
+        if not 1 <= args.timeout <= 300:
+            return _emit_argument_error("--timeout must be between 1 and 300", args.output_format)
+        try:
+            target = resolve_trusted_test_target(
+                args.test_file,
+                trusted_root=args.trusted_root,
+            )
+        except TrustedTestPathError:
+            return _emit_error(
+                "test file must be inside the selected trusted root",
+                output_format=args.output_format,
+                code="TEST.PATH_INVALID",
+                exit_code=EXIT_FILE_ERROR,
+            )
+        if not sys.stdin.isatty():
+            return _emit_error(
+                "running tests requires an interactive terminal",
+                output_format=args.output_format,
+                code="TEST.APPROVAL_REQUIRED",
+                exit_code=EXIT_USAGE_ERROR,
+            )
+        print(
+            "WARNING: this runs trusted local Python code with access to local files "
+            "and the network; "
+            "it is not a sandbox. The child process receives a reduced environment.",
+            file=sys.stderr,
+        )
+        print(f"Trusted root: {target.root}", file=sys.stderr)
+        print(f"Test file: {target.path}", file=sys.stderr)
+        try:
+            print("Type 'run' to execute this exact test: ", file=sys.stderr, end="", flush=True)
+            confirmation = input()
+        except EOFError:
+            confirmation = ""
+        if confirmation.strip().casefold() != "run":
+            if args.output_format == "json":
+                print(_json_text({"status": "not_run", "exit_code": None}), end="")
+            else:
+                print("Test not run.")
+            return EXIT_SUCCESS
+
+        result = run_trusted_test(
+            target.path,
+            trusted_root=target.root,
+            approved=True,
+            timeout_seconds=args.timeout,
+        )
+        if args.output_format == "json":
+            print(
+                _json_text(
+                    {
+                        "status": result.status,
+                        "exit_code": result.exit_code,
+                        "duration_seconds": result.duration_seconds,
+                        "stdout": result.stdout,
+                        "stderr": result.stderr,
+                    }
+                ),
+                end="",
+            )
+        else:
+            print(f"Regression test: {result.status}")
+            if result.exit_code is not None:
+                print(f"Exit code: {result.exit_code}")
+            print(f"Duration: {result.duration_seconds:.3f}s")
+            if result.stdout:
+                print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
+            if result.stderr:
+                print(
+                    result.stderr,
+                    file=sys.stderr,
+                    end="" if result.stderr.endswith("\n") else "\n",
+                )
+
+        if result.status == "passed":
+            return EXIT_SUCCESS
+        if result.status in {"failed", "timed_out"}:
+            return EXIT_TEST_FAILED
+        codes = {
+            "runner_unavailable": "TEST.RUNNER_UNAVAILABLE",
+            "runner_error": "TEST.RUNNER_ERROR",
+            "approval_required": "TEST.APPROVAL_REQUIRED",
+            "invalid_path": "TEST.PATH_INVALID",
+            "invalid_timeout": "TEST.TIMEOUT_INVALID",
+        }
+        if result.status in {"runner_unavailable", "runner_error", "invalid_path"}:
+            return EXIT_FILE_ERROR
+        return _emit_error(
+            "Test could not be run",
+            output_format=args.output_format,
+            code=codes.get(result.status, "TEST.RUNNER_ERROR"),
+            exit_code=EXIT_FILE_ERROR,
+        )
 
     try:
         trace = read_trace_file(args.trace_file)
@@ -831,7 +1055,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Test template not saved.")
             return EXIT_SUCCESS
         try:
-            byte_count = write_regression_test_preview(preview, args.write)
+            byte_count = write_regression_test_preview(
+                preview,
+                args.write,
+                allowed_root=args.test_root,
+            )
         except RegressionTestWriteError:
             return _emit_error(
                 "Cannot write preview file",

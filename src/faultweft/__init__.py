@@ -11,6 +11,15 @@ from faultweft.models import (
 )
 from faultweft.sdk import TraceRecorder
 from faultweft.replay import ReplayError, ReplayResult, TraceReplay
+from faultweft.comparison import (
+    ComparisonIssue,
+    ComparisonStatus,
+    DifferenceKind,
+    ReplayComparison,
+    ReplayComparisonError,
+    ReplayDifference,
+    compare_traces,
+)
 from faultweft.regression import (
     RegressionPreviewError,
     RegressionTestPreview,
@@ -20,6 +29,7 @@ from faultweft.regression_files import (
     RegressionTestWriteError,
     write_regression_test_preview,
 )
+from faultweft.regression_runner import TrustedTestResult, run_trusted_test
 from faultweft.analysis import (
     EventEvidence,
     Finding,
@@ -68,6 +78,9 @@ __all__ = [
     "DEFAULT_MAX_TRACE_BYTES",
     "DEFAULT_SENSITIVE_FIELDS",
     "EventKind",
+    "ComparisonIssue",
+    "ComparisonStatus",
+    "DifferenceKind",
     "EventEvidence",
     "Finding",
     "FindingSeverity",
@@ -94,10 +107,16 @@ __all__ = [
     "TraceReplay",
     "ReplayError",
     "ReplayResult",
+    "ReplayComparison",
+    "ReplayComparisonError",
+    "ReplayDifference",
+    "compare_traces",
     "RegressionTestPreview",
     "RegressionPreviewError",
     "RegressionTestWriteError",
+    "TrustedTestResult",
     "preview_regression_test",
+    "run_trusted_test",
     "write_regression_test_preview",
     "RedactionError",
     "RedactionPolicy",

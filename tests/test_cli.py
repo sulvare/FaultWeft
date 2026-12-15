@@ -92,6 +92,8 @@ class CliTests(unittest.TestCase):
                         str(trace_path),
                         "--expected-tools",
                         "search",
+                        "--test-root",
+                        str(self.folder),
                         "--write",
                         str(output_path),
                     )
@@ -127,6 +129,8 @@ class CliTests(unittest.TestCase):
                         str(trace_path),
                         "--expected-tools",
                         "search",
+                        "--test-root",
+                        str(self.folder),
                         "--write",
                         str(output_path),
                     )
@@ -151,6 +155,8 @@ class CliTests(unittest.TestCase):
                 str(trace_path),
                 "--expected-tools",
                 "search",
+                "--test-root",
+                str(self.folder),
                 "--write",
                 str(output_path),
             )
@@ -177,6 +183,8 @@ class CliTests(unittest.TestCase):
                 str(trace_path),
                 "--expected-tools",
                 "search",
+                "--test-root",
+                str(self.folder),
                 "--write",
                 str(output_path),
             )
@@ -203,6 +211,8 @@ class CliTests(unittest.TestCase):
                 str(trace_path),
                 "--expected-tools",
                 "search",
+                "--test-root",
+                str(self.folder),
                 "--write",
                 str(output_path),
             )
