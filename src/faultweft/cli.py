@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
+from collections import Counter
 from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, NoReturn
 
 from faultweft.analysis import (
+    Finding,
+    KnownToolsInvariant,
     ToolArgumentsInvariant,
     ToolArgumentTypesInvariant,
     ToolArgumentRangesInvariant,
@@ -16,34 +22,489 @@ from faultweft.analysis import (
     ToolResultBeforeToolInvariant,
     ToolResultStatusBeforeToolInvariant,
     ToolSequenceInvariant,
+    TraceAnalysisError,
     TraceInvariant,
     analyze_trace,
 )
+from faultweft.comparison import ReplayComparison, ReplayComparisonError, compare_traces
 from faultweft.ingest._file_reader import TraceFileError
 from faultweft.ingest.files import read_trace_file, write_trace_file
+from faultweft.models import EventKind, Trace
 from faultweft.regression import RegressionPreviewError, preview_regression_test
+from faultweft.redaction import redact_trace
 from faultweft.regression_files import (
     RegressionTestWriteError,
     write_regression_test_preview,
 )
-from faultweft.serialization import TraceFormatError
+from faultweft.regression_runner import (
+    TrustedTestPathError,
+    resolve_trusted_test_target,
+    run_trusted_test,
+)
+from faultweft.serialization import SCHEMA_VERSION, TraceFormatError
+
+EXIT_SUCCESS = 0
+EXIT_VALIDATION_ERROR = 2
+EXIT_TEST_FAILED = 1
+EXIT_FILE_ERROR = 3
+EXIT_UNSUPPORTED_SCHEMA = 4
+EXIT_USAGE_ERROR = 64
+MAX_REPORT_BYTES = 1024 * 1024
+_PARSER_ERROR_FORMAT = "text"
+_FINDING_CODES = {
+    "explicit-error-event": "ERROR.EXPLICIT_ERROR_EVENT",
+    "failed-tool-result": "TOOL.FAILED_RESULT",
+    "missing-tool-result": "SEQUENCE.MISSING_TOOL_RESULT",
+    "event-after-run-finished": "LIFECYCLE.EVENT_AFTER_RUN_FINISHED",
+    "duplicate-run-finished": "LIFECYCLE.DUPLICATE_RUN_FINISHED",
+    "tool-result-without-call": "SEQUENCE.TOOL_RESULT_WITHOUT_CALL",
+    "repeated-failed-tool-call": "RETRY.REPEATED_FAILED_TOOL_CALL",
+    "declared-tool-sequence": "SEQUENCE.DECLARED_TOOL_SEQUENCE",
+    "declared-tool-precedence": "SEQUENCE.DECLARED_TOOL_PRECEDENCE",
+    "tool-result-before-tool": "SEQUENCE.TOOL_RESULT_BEFORE_TOOL",
+    "tool-result-status-before-tool": "SEQUENCE.TOOL_RESULT_STATUS_BEFORE_TOOL",
+    "required-tool-arguments": "TOOL.REQUIRED_ARGUMENT_MISSING",
+    "tool-argument-types": "TOOL.ARGUMENT_TYPE_MISMATCH",
+    "tool-argument-values": "TOOL.ARGUMENT_VALUE_OUT_OF_ALLOWLIST",
+    "tool-argument-ranges": "TOOL.ARGUMENT_OUT_OF_RANGE",
+    "unknown-tool": "TOOL.UNKNOWN_NAME",
+}
+
+
+class _FaultWeftArgumentParser(argparse.ArgumentParser):
+    """Use documented exit codes and concise, optionally structured errors."""
+
+    def error(self, message: str) -> NoReturn:
+        del message
+        if _PARSER_ERROR_FORMAT == "text":
+            self.print_usage(sys.stderr)
+            print("error: invalid command-line arguments", file=sys.stderr)
+        else:
+            _emit_error(
+                "Invalid command-line arguments",
+                output_format="json",
+                code="CLI.INVALID_ARGUMENTS",
+                exit_code=EXIT_USAGE_ERROR,
+            )
+        raise SystemExit(EXIT_USAGE_ERROR)
+
+
+def _requested_format(arguments: Sequence[str]) -> str:
+    for index, argument in enumerate(arguments):
+        if argument == "--format" and index + 1 < len(arguments):
+            if arguments[index + 1] == "json":
+                return "json"
+        if argument == "--format=json":
+            return "json"
+    return "text"
+
+
+def _emit_error(
+    message: str,
+    *,
+    output_format: str,
+    code: str,
+    exit_code: int,
+    path: str | None = None,
+    line: int | None = None,
+) -> int:
+    if output_format == "json":
+        print(
+            json.dumps(
+                {
+                    "code": code,
+                    "path": path,
+                    "line": line,
+                    "severity": "error",
+                    "message": message,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            file=sys.stderr,
+        )
+    else:
+        print(f"error: {message}", file=sys.stderr)
+    return exit_code
+
+
+def _emit_trace_error(exc: TraceFileError | TraceFormatError, output_format: str) -> int:
+    if isinstance(exc, TraceFileError):
+        code = exc.machine_code
+        exit_code = EXIT_FILE_ERROR
+        message = "Trace file could not be read or written"
+        path = None
+        line = None
+    else:
+        code = exc.machine_code
+        unsupported_schema = code in {
+            "SCHEMA.UNSUPPORTED",
+            "JSONL.UNSUPPORTED_SCHEMA_VERSION",
+        }
+        exit_code = EXIT_UNSUPPORTED_SCHEMA if unsupported_schema else EXIT_VALIDATION_ERROR
+        if unsupported_schema:
+            message = "Unsupported trace schema version"
+        elif code.startswith("JSONL."):
+            message = "Invalid JSONL trace"
+        elif code.startswith("JSON."):
+            message = "Invalid JSON trace"
+        else:
+            message = "Trace validation failed"
+        path = exc.path
+        line = exc.line
+
+    if output_format == "text":
+        if isinstance(exc, TraceFileError):
+            message = str(exc)
+        else:
+            location = exc.path
+            if exc.line is not None:
+                location += f" line {exc.line}"
+            message = f"{code} at {location}"
+    return _emit_error(
+        message,
+        output_format=output_format,
+        code=code,
+        exit_code=exit_code,
+        path=path,
+        line=line,
+    )
+
+
+def _emit_argument_error(message: str, output_format: str = "text") -> int:
+    return _emit_error(
+        message.removeprefix("error: ")
+        if output_format == "text"
+        else "Invalid command-line arguments",
+        output_format=output_format,
+        code="CLI.INVALID_ARGUMENTS",
+        exit_code=EXIT_USAGE_ERROR,
+    )
+
+
+def _trace_summary(trace: Trace, *, include_events: bool = True) -> dict[str, Any]:
+    safe_trace = redact_trace(trace)
+    event_kinds = Counter(event.kind.value for event in safe_trace.events)
+    timestamps = [event.timestamp for event in safe_trace.events]
+    summary: dict[str, Any] = {
+        "trace_id": safe_trace.trace_id,
+        "run_id": safe_trace.run_id,
+        "schema_version": SCHEMA_VERSION,
+        "event_count": len(safe_trace.events),
+        "time_range": {
+            "start": min(timestamps).isoformat(),
+            "end": max(timestamps).isoformat(),
+        },
+        "event_kind_counts": dict(sorted(event_kinds.items())),
+        "tool_call_count": sum(event.kind is EventKind.TOOL_CALL for event in safe_trace.events),
+        "tool_result_count": sum(
+            event.kind is EventKind.TOOL_RESULT for event in safe_trace.events
+        ),
+        "validation_summary": {
+            "status": "valid",
+            "message": "Schema, event fields, identifiers, and ordering are valid.",
+        },
+    }
+    if include_events:
+        summary["events"] = [
+            {
+                "event_index": index,
+                "step_index": event.step_index,
+                "event_id": event.event_id,
+                "kind": event.kind.value,
+                "timestamp": event.timestamp.isoformat(),
+                "correlation_id": event.correlation_id,
+                "parent_event_id": event.parent_event_id,
+                "duration_ms": event.duration_ms,
+            }
+            for index, event in enumerate(safe_trace.events)
+        ]
+    return summary
+
+
+def _source_event_lines(trace_file: str, trace: Trace) -> dict[int, int]:
+    """Map JSONL event steps to physical lines when source layout is known."""
+    if Path(trace_file).suffix.lower() != ".jsonl":
+        return {}
+    try:
+        with Path(trace_file).expanduser().open("rb") as stream:
+            first_line = stream.readline()
+        first_record = json.loads(first_line.decode("utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+    legacy_header = isinstance(first_record, dict) and first_record.get("record_type") == "trace"
+    first_event_line = 2 if legacy_header else 1
+    return {event.step_index: first_event_line + index for index, event in enumerate(trace.events)}
+
+
+def _known_tools_invariant(
+    tool_names: Sequence[str] | None,
+    *,
+    invariant_id: str = "cli-known-tools",
+) -> KnownToolsInvariant | None:
+    if tool_names is None:
+        return None
+    return KnownToolsInvariant(invariant_id, frozenset(tool_names))
+
+
+def _finding_data(
+    finding: Finding,
+    trace: Trace,
+    source_lines: dict[int, int] | None = None,
+) -> dict[str, Any]:
+    event_indexes = {event.step_index: index for index, event in enumerate(trace.events)}
+    selected_lines = source_lines or {}
+    evidence = [
+        {
+            "event_id": item.event_id,
+            "step_index": item.step_index,
+            "path": f"$.events[{event_indexes[item.step_index]}]"
+            if item.step_index in event_indexes
+            else "$.events",
+            "line": selected_lines.get(item.step_index),
+        }
+        for item in finding.evidence
+    ]
+    return {
+        "finding_id": finding.finding_id,
+        "code": _FINDING_CODES.get(
+            finding.rule_id,
+            f"ANALYSIS.{finding.rule_id.replace('-', '_').upper()}",
+        ),
+        "path": evidence[0]["path"] if evidence else "$.events",
+        "line": evidence[0]["line"] if evidence else None,
+        "severity": finding.severity.value,
+        "message": finding.summary,
+        "category": finding.category,
+        "rule_id": finding.rule_id,
+        "detector_version": finding.rule_version,
+        "confidence": finding.confidence,
+        "deterministic": finding.deterministic,
+        "evidence": evidence,
+        "limitations": finding.limitations,
+        "suggested_reproduction": (
+            "Recreate the trace with a synthetic or trusted test run, then rerun this "
+            "detector. This command does not execute the agent or its tools."
+        ),
+    }
+
+
+def _json_text(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
+def _inspect_text(summary: dict[str, Any]) -> str:
+    time_range = summary["time_range"]
+    lines = [
+        f"Trace ID: {summary['trace_id']}",
+        f"Run: {summary['run_id']}",
+        f"Schema version: {summary['schema_version']}",
+        f"Events: {summary['event_count']}",
+        f"Time range: {time_range['start']} - {time_range['end']}",
+        "Event kinds:",
+    ]
+    lines.extend(f"  {kind}: {count}" for kind, count in summary["event_kind_counts"].items())
+    lines.extend(
+        (
+            f"Tool calls: {summary['tool_call_count']}",
+            f"Tool results: {summary['tool_result_count']}",
+            f"Validation: {summary['validation_summary']['status']} - "
+            f"{summary['validation_summary']['message']}",
+            "Events:",
+        )
+    )
+    for event in summary["events"]:
+        correlation = (
+            f" correlation={event['correlation_id']}" if event["correlation_id"] is not None else ""
+        )
+        parent = (
+            f" parent={event['parent_event_id']}" if event["parent_event_id"] is not None else ""
+        )
+        duration = (
+            f" duration_ms={event['duration_ms']}" if event["duration_ms"] is not None else ""
+        )
+        lines.append(
+            f"  {event['event_index']} step={event['step_index']} "
+            f"event={event['event_id']} {event['kind']} @ {event['timestamp']}"
+            f"{correlation}{parent}{duration}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _report_text_header(report: dict[str, Any]) -> str:
+    trace = report["trace"]
+    lines = [
+        f"Trace report ({report['report_version']})",
+        f"Trace ID: {trace['trace_id']}",
+        f"Run ID: {trace['run_id']}",
+        f"Schema version: {trace['schema_version']}",
+        f"Events: {trace['event_count']}",
+        f"Findings: {report['finding_count']}",
+    ]
+    if report["truncated"]:
+        lines.append(f"Output truncated at {MAX_REPORT_BYTES} bytes.")
+    return "\n".join(lines)
+
+
+def _report_finding_text(finding: dict[str, Any]) -> str:
+    evidence_paths = (
+        ", ".join(
+            f"{item['path']} (line {item['line']})" if item["line"] is not None else item["path"]
+            for item in finding["evidence"]
+        )
+        or "none"
+    )
+    return (
+        f"\n\n[{finding['severity']}] {finding['message']} ({finding['finding_id']})"
+        f"\n  category: {finding['category']}"
+        f"\n  detector: {finding['rule_id']} v{finding['detector_version']}"
+        f"\n  evidence: {evidence_paths}"
+        f"\n  limitations: {finding['limitations']}"
+        f"\n  suggested reproduction: {finding['suggested_reproduction']}"
+    )
+
+
+def _report_text(report: dict[str, Any]) -> str:
+    finding_blocks = "".join(_report_finding_text(item) for item in report["findings"])
+    return f"{_report_text_header(report)}{finding_blocks}\n"
+
+
+def _bounded_report(
+    trace: Trace,
+    findings: Sequence[Finding],
+    output_format: str,
+    source_lines: dict[int, int] | None = None,
+) -> tuple[dict[str, Any], str]:
+    report: dict[str, Any] = {
+        "report_version": "1.0",
+        "trace": _trace_summary(trace, include_events=False),
+        "finding_count": len(findings),
+        "truncated": True,
+        "findings": [],
+        "max_output_bytes": MAX_REPORT_BYTES,
+    }
+    if output_format == "json":
+        base_size = len(_json_text(report).encode("utf-8"))
+        selected_size = 0
+        for finding in findings:
+            item = _finding_data(finding, trace, source_lines)
+            item_size = len(_json_text(item).encode("utf-8")) - 1
+            delta = item_size + (1 if report["findings"] else 0)
+            if base_size + selected_size + delta > MAX_REPORT_BYTES:
+                report["truncated"] = True
+                break
+            report["findings"].append(item)
+            selected_size += delta
+        else:
+            report["truncated"] = False
+        output = _json_text(report)
+    else:
+        report["truncated"] = True
+        base_size = len(_report_text_header(report).encode("utf-8")) + 1
+        selected_size = 0
+        for finding in findings:
+            item = _finding_data(finding, trace, source_lines)
+            item_size = len(_report_finding_text(item).encode("utf-8"))
+            if base_size + selected_size + item_size > MAX_REPORT_BYTES:
+                break
+            report["findings"].append(item)
+            selected_size += item_size
+        else:
+            report["truncated"] = False
+        output = _report_text(report)
+    if len(output.encode("utf-8")) > MAX_REPORT_BYTES:
+        raise ValueError("report summary exceeds the configured output limit")
+    return report, output
+
+
+def _bounded_comparison(comparison: ReplayComparison, output_format: str) -> str:
+    """Format a privacy-safe comparison report within the CLI output limit."""
+    data = comparison.to_dict()
+    if output_format == "json":
+        report = {
+            **data,
+            "differences": [],
+            "issues": [],
+            "truncated": False,
+            "max_output_bytes": MAX_REPORT_BYTES,
+        }
+        selected_size = len(_json_text(report).encode("utf-8"))
+        stopped = False
+        for key in ("differences", "issues"):
+            for item in data[key]:
+                item_size = len(
+                    json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                )
+                delta = item_size + (1 if report[key] else 0)
+                if selected_size + delta > MAX_REPORT_BYTES:
+                    stopped = True
+                    break
+                report[key].append(item)
+                selected_size += delta
+            if stopped:
+                break
+        report["truncated"] = stopped
+        return _json_text(report)
+
+    lines = [
+        f"Replay comparison: {data['status']}",
+        f"Differences: {data['difference_count']}",
+        f"Incomplete trace conditions: {data['issue_count']}",
+    ]
+    detail_lines = [
+        f"  {item['category']} (baseline step {item['baseline_step_index']}, "
+        f"candidate step {item['candidate_step_index']})"
+        for item in data["differences"]
+    ]
+    detail_lines.extend(
+        f"  incomplete {item['side']}: {item['code']} (step {item['step_index']})"
+        for item in data["issues"]
+    )
+    output = "\n".join(lines) + "\n"
+    selected_size = len(output.encode("utf-8"))
+    for detail in detail_lines:
+        block = detail + "\n"
+        block_size = len(block.encode("utf-8"))
+        if selected_size + block_size > MAX_REPORT_BYTES:
+            output += f"Output truncated at {MAX_REPORT_BYTES} bytes.\n"
+            break
+        output += block
+        selected_size += block_size
+    if len(output.encode("utf-8")) > MAX_REPORT_BYTES:
+        return (
+            f"Replay comparison: {data['status']}\nOutput truncated at {MAX_REPORT_BYTES} bytes.\n"
+        )
+    return output
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _FaultWeftArgumentParser(
         prog="faultweft",
-        description="Validate, inspect, analyze, and sanitize local AI-agent traces.",
+        description="Validate, inspect, analyze, compare, and sanitize local AI-agent traces.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
     for name, help_text in (
         ("validate", "check a .json or .jsonl trace file"),
-        ("inspect", "show a trace summary without printing event payloads"),
+        ("inspect", "show a complete safe trace summary without payloads"),
         ("analyze", "find supported deterministic failure signals"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("trace_file", help="path to a .json or .jsonl trace")
+        command.add_argument(
+            "--format",
+            choices=("text", "json"),
+            default="text",
+            dest="output_format",
+            help="choose human-readable text or machine-readable JSON",
+        )
         if name == "analyze":
+            command.add_argument(
+                "--known-tools",
+                nargs="+",
+                metavar="TOOL",
+                help="detect tool calls outside this explicit allowlist",
+            )
             command.add_argument(
                 "--expected-tools",
                 nargs="*",
@@ -100,6 +561,36 @@ def _build_parser() -> argparse.ArgumentParser:
                 help="require a correlated TOOL_A result with STATUS before each TOOL_B call",
             )
 
+    compare = commands.add_parser(
+        "compare",
+        help="compare replay behavior in two local traces",
+    )
+    compare.add_argument("baseline_file", help="baseline .json or .jsonl trace")
+    compare.add_argument("candidate_file", help="candidate .json or .jsonl trace")
+    compare.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        dest="output_format",
+        help="choose human-readable text or machine-readable JSON",
+    )
+
+    report = commands.add_parser("report", help="create a bounded trace and findings report")
+    report.add_argument("trace_file", help="path to a .json or .jsonl trace")
+    report.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        dest="output_format",
+        help="choose human-readable text or machine-readable JSON",
+    )
+    report.add_argument(
+        "--known-tools",
+        nargs="+",
+        metavar="TOOL",
+        help="check tool calls against this explicit allowlist",
+    )
+
     preview = commands.add_parser(
         "preview-test",
         help="preview a detector test skeleton; optionally save after confirmation",
@@ -110,7 +601,18 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="PATH.py",
         help="prompt before saving the preview to a new .py file",
     )
+    preview.add_argument(
+        "--test-root",
+        default="tests",
+        help="allowed directory for --write (default: tests)",
+    )
     preview_options = preview.add_mutually_exclusive_group(required=True)
+    preview_options.add_argument(
+        "--known-tools",
+        nargs="+",
+        metavar="TOOL",
+        help="allow only these exact tool names in the previewed test",
+    )
     preview_options.add_argument(
         "--expected-tools",
         nargs="+",
@@ -157,6 +659,30 @@ def _build_parser() -> argparse.ArgumentParser:
         help="check a numeric argument range; leave MIN or MAX empty for an open bound",
     )
 
+    run_test = commands.add_parser(
+        "run-test",
+        help="run one explicitly approved trusted local pytest file",
+    )
+    run_test.add_argument("test_file", help="one .py test file inside --trusted-root")
+    run_test.add_argument(
+        "--trusted-root",
+        required=True,
+        help="directory containing test code you trust",
+    )
+    run_test.add_argument(
+        "--timeout",
+        type=int,
+        default=30,
+        help="maximum run time in seconds (1-300; default: 30)",
+    )
+    run_test.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        dest="output_format",
+        help="choose human-readable text or machine-readable JSON",
+    )
+
     sanitize = commands.add_parser(
         "sanitize",
         help="write a redacted copy of a trace to a new file",
@@ -173,33 +699,199 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return its process exit code."""
-    args = _build_parser().parse_args(argv)
+    global _PARSER_ERROR_FORMAT
+    arguments = list(argv) if argv is not None else sys.argv[1:]
+    _PARSER_ERROR_FORMAT = _requested_format(arguments)
+    args = _build_parser().parse_args(arguments)
+
+    if args.command == "compare":
+        traces: list[Trace] = []
+        for path in (args.baseline_file, args.candidate_file):
+            try:
+                traces.append(read_trace_file(path))
+            except (TraceFileError, TraceFormatError) as exc:
+                return _emit_trace_error(exc, args.output_format)
+        try:
+            comparison = compare_traces(traces[0], traces[1])
+        except ReplayComparisonError:
+            return _emit_error(
+                "Trace comparison could not be completed",
+                output_format=args.output_format,
+                code="COMPARE.INVALID_TRACE",
+                exit_code=EXIT_VALIDATION_ERROR,
+            )
+        print(_bounded_comparison(comparison, args.output_format), end="")
+        return EXIT_SUCCESS
+
+    if args.command == "run-test":
+        if not 1 <= args.timeout <= 300:
+            return _emit_argument_error("--timeout must be between 1 and 300", args.output_format)
+        try:
+            target = resolve_trusted_test_target(
+                args.test_file,
+                trusted_root=args.trusted_root,
+            )
+        except TrustedTestPathError:
+            return _emit_error(
+                "test file must be inside the selected trusted root",
+                output_format=args.output_format,
+                code="TEST.PATH_INVALID",
+                exit_code=EXIT_FILE_ERROR,
+            )
+        if not sys.stdin.isatty():
+            return _emit_error(
+                "running tests requires an interactive terminal",
+                output_format=args.output_format,
+                code="TEST.APPROVAL_REQUIRED",
+                exit_code=EXIT_USAGE_ERROR,
+            )
+        print(
+            "WARNING: this runs trusted local Python code with access to local files "
+            "and the network; "
+            "it is not a sandbox. The child process receives a reduced environment.",
+            file=sys.stderr,
+        )
+        print(f"Trusted root: {target.root}", file=sys.stderr)
+        print(f"Test file: {target.path}", file=sys.stderr)
+        try:
+            print("Type 'run' to execute this exact test: ", file=sys.stderr, end="", flush=True)
+            confirmation = input()
+        except EOFError:
+            confirmation = ""
+        if confirmation.strip().casefold() != "run":
+            if args.output_format == "json":
+                print(_json_text({"status": "not_run", "exit_code": None}), end="")
+            else:
+                print("Test not run.")
+            return EXIT_SUCCESS
+
+        result = run_trusted_test(
+            target.path,
+            trusted_root=target.root,
+            approved=True,
+            timeout_seconds=args.timeout,
+        )
+        if args.output_format == "json":
+            print(
+                _json_text(
+                    {
+                        "status": result.status,
+                        "exit_code": result.exit_code,
+                        "duration_seconds": result.duration_seconds,
+                        "stdout": result.stdout,
+                        "stderr": result.stderr,
+                    }
+                ),
+                end="",
+            )
+        else:
+            print(f"Regression test: {result.status}")
+            if result.exit_code is not None:
+                print(f"Exit code: {result.exit_code}")
+            print(f"Duration: {result.duration_seconds:.3f}s")
+            if result.stdout:
+                print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
+            if result.stderr:
+                print(
+                    result.stderr,
+                    file=sys.stderr,
+                    end="" if result.stderr.endswith("\n") else "\n",
+                )
+
+        if result.status == "passed":
+            return EXIT_SUCCESS
+        if result.status in {"failed", "timed_out"}:
+            return EXIT_TEST_FAILED
+        codes = {
+            "runner_unavailable": "TEST.RUNNER_UNAVAILABLE",
+            "runner_error": "TEST.RUNNER_ERROR",
+            "approval_required": "TEST.APPROVAL_REQUIRED",
+            "invalid_path": "TEST.PATH_INVALID",
+            "invalid_timeout": "TEST.TIMEOUT_INVALID",
+        }
+        if result.status in {"runner_unavailable", "runner_error", "invalid_path"}:
+            return EXIT_FILE_ERROR
+        return _emit_error(
+            "Test could not be run",
+            output_format=args.output_format,
+            code=codes.get(result.status, "TEST.RUNNER_ERROR"),
+            exit_code=EXIT_FILE_ERROR,
+        )
 
     try:
         trace = read_trace_file(args.trace_file)
     except (TraceFileError, TraceFormatError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+        return _emit_trace_error(exc, getattr(args, "output_format", "text"))
 
     if args.command == "validate":
         count = len(trace.events)
         unit = "event" if count == 1 else "events"
-        print(f"Valid trace: {trace.run_id} ({count} {unit})")
-        return 0
+        if args.output_format == "json":
+            print(
+                _json_text({"valid": True, "schema_version": SCHEMA_VERSION, "event_count": count}),
+                end="",
+            )
+        else:
+            print(f"Valid trace ({count} {unit})")
+        return EXIT_SUCCESS
+
+    if args.command == "inspect":
+        try:
+            summary = _trace_summary(trace)
+            if args.output_format == "json":
+                print(_json_text(summary), end="")
+            else:
+                print(_inspect_text(summary), end="")
+        except TraceFormatError as exc:
+            return _emit_trace_error(exc, args.output_format)
+        return EXIT_SUCCESS
+
+    if args.command == "report":
+        try:
+            known_tools = _known_tools_invariant(args.known_tools)
+        except ValueError:
+            return _emit_argument_error("invalid --known-tools configuration", args.output_format)
+        report_invariants = (known_tools,) if known_tools is not None else ()
+        try:
+            findings = analyze_trace(trace, invariants=report_invariants)
+            source_lines = _source_event_lines(args.trace_file, trace)
+            _, output = _bounded_report(
+                trace,
+                findings,
+                args.output_format,
+                source_lines,
+            )
+        except (TraceAnalysisError, TraceFormatError, ValueError):
+            return _emit_error(
+                "Report could not be generated",
+                output_format=args.output_format,
+                code="REPORT.INVALID_TRACE",
+                exit_code=EXIT_VALIDATION_ERROR,
+            )
+        print(output, end="")
+        return EXIT_SUCCESS
 
     if args.command == "sanitize":
         try:
             byte_count = write_trace_file(trace, args.output)
         except (TraceFileError, TraceFormatError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
+            return _emit_trace_error(exc, "text")
         print(f"Sanitized trace written ({byte_count} bytes).")
-        return 0
+        return EXIT_SUCCESS
 
     if args.command == "preview-test":
         try:
             invariant: TraceInvariant
-            if args.expected_tools is not None:
+            if args.known_tools is not None:
+                known_tools = _known_tools_invariant(
+                    args.known_tools,
+                    invariant_id="cli-preview-known-tools",
+                )
+                if known_tools is None:
+                    raise ValueError("invalid preview configuration")
+                invariant = known_tools
+                rule_id = "unknown-tool"
+            elif args.expected_tools is not None:
                 invariant = ToolSequenceInvariant(
                     invariant_id="cli-preview-sequence",
                     expected_tools=tuple(args.expected_tools),
@@ -323,20 +1015,27 @@ def main(argv: Sequence[str] | None = None) -> int:
                 rule_id = "tool-argument-ranges"
             findings = analyze_trace(trace, invariants=(invariant,))
         except (TypeError, ValueError):
-            print("error: invalid preview configuration", file=sys.stderr)
-            return 1
+            return _emit_argument_error("invalid preview configuration")
         finding = next(
             (item for item in findings if item.rule_id == rule_id),
             None,
         )
         if finding is None:
-            print("error: no matching finding is available for preview", file=sys.stderr)
-            return 1
+            return _emit_error(
+                "no matching finding is available for preview",
+                output_format="text",
+                code="ANALYSIS.NO_MATCHING_FINDING",
+                exit_code=EXIT_VALIDATION_ERROR,
+            )
         try:
             preview = preview_regression_test(trace, finding, invariant)
         except RegressionPreviewError:
-            print("error: preview could not be generated", file=sys.stderr)
-            return 1
+            return _emit_error(
+                "Preview could not be generated",
+                output_format="text",
+                code="PREVIEW.UNAVAILABLE",
+                exit_code=EXIT_VALIDATION_ERROR,
+            )
         if args.write is None:
             print("Preview only: not saved or executed; review required")
         else:
@@ -345,30 +1044,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Explanation: {preview.explanation}")
         print(preview.source)
         if args.write is None:
-            return 0
+            return EXIT_SUCCESS
         if not sys.stdin.isatty():
-            print(
-                "error: saving a preview requires an interactive terminal",
-                file=sys.stderr,
-            )
-            return 1
+            return _emit_argument_error("saving a preview requires an interactive terminal")
         try:
             confirmation = input("Type 'yes' to save the test template: ")
         except EOFError:
             confirmation = ""
         if confirmation.strip().casefold() != "yes":
             print("Test template not saved.")
-            return 0
+            return EXIT_SUCCESS
         try:
-            byte_count = write_regression_test_preview(preview, args.write)
-        except RegressionTestWriteError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
+            byte_count = write_regression_test_preview(
+                preview,
+                args.write,
+                allowed_root=args.test_root,
+            )
+        except RegressionTestWriteError:
+            return _emit_error(
+                "Cannot write preview file",
+                output_format="text",
+                code="FILE.IO",
+                exit_code=EXIT_FILE_ERROR,
+            )
         print(f"Test template saved ({byte_count} bytes).")
-        return 0
+        return EXIT_SUCCESS
 
     if args.command == "analyze":
         invariants: list[TraceInvariant] = []
+        try:
+            known_tools = _known_tools_invariant(args.known_tools)
+        except ValueError:
+            return _emit_argument_error("invalid --known-tools configuration", args.output_format)
+        if known_tools is not None:
+            invariants.append(known_tools)
         if args.expected_tools is not None:
             try:
                 invariants.append(
@@ -378,14 +1087,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             except ValueError as exc:
-                print(f"error: {exc}", file=sys.stderr)
-                return 1
+                return _emit_argument_error(str(exc), args.output_format)
         required_arguments: dict[str, set[str]] = {}
         for requirement in args.require_argument or ():
             tool_name, separator, argument_name = requirement.partition(":")
             if not separator or not tool_name.strip() or not argument_name.strip():
-                print("error: --require-argument must use TOOL:ARG", file=sys.stderr)
-                return 1
+                return _emit_argument_error(
+                    "--require-argument must use TOOL:ARG", args.output_format
+                )
             tool_name = tool_name.strip()
             argument_name = argument_name.strip()
             required_arguments.setdefault(tool_name, set()).add(argument_name)
@@ -399,8 +1108,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             except ValueError as exc:
-                print(f"error: {exc}", file=sys.stderr)
-                return 1
+                return _emit_argument_error(str(exc), args.output_format)
         argument_types: dict[str, dict[str, str]] = {}
         for specification in args.argument_type or ():
             tool_name, separator, remainder = specification.partition(":")
@@ -412,15 +1120,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 or not argument_name.strip()
                 or not value_type.strip()
             ):
-                print("error: --argument-type must use TOOL:ARG:TYPE", file=sys.stderr)
-                return 1
+                return _emit_argument_error(
+                    "--argument-type must use TOOL:ARG:TYPE", args.output_format
+                )
             tool_name = tool_name.strip()
             argument_name = argument_name.strip()
             value_type = value_type.strip()
             tool_types = argument_types.setdefault(tool_name, {})
             if argument_name in tool_types and tool_types[argument_name] != value_type:
-                print("error: conflicting --argument-type values", file=sys.stderr)
-                return 1
+                return _emit_argument_error(
+                    "conflicting --argument-type values", args.output_format
+                )
             tool_types[argument_name] = value_type
         for index, (tool_name, types) in enumerate(argument_types.items(), start=1):
             try:
@@ -432,8 +1142,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             except ValueError as exc:
-                print(f"error: {exc}", file=sys.stderr)
-                return 1
+                return _emit_argument_error(str(exc), args.output_format)
         allowed_argument_values: dict[str, dict[str, set[str]]] = {}
         for specification in args.argument_value or ():
             tool_name, separator, remainder = specification.partition(":")
@@ -444,11 +1153,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 or not tool_name.strip()
                 or not argument_name.strip()
             ):
-                print(
-                    "error: --argument-value must use TOOL:ARG:VALUE",
-                    file=sys.stderr,
+                return _emit_argument_error(
+                    "--argument-value must use TOOL:ARG:VALUE", args.output_format
                 )
-                return 1
             tool_name = tool_name.strip()
             argument_name = argument_name.strip()
             allowed_argument_values.setdefault(tool_name, {}).setdefault(argument_name, set()).add(
@@ -468,38 +1175,36 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             except ValueError:
-                print("error: invalid --argument-value configuration", file=sys.stderr)
-                return 1
+                return _emit_argument_error(
+                    "invalid --argument-value configuration", args.output_format
+                )
         argument_ranges: dict[str, dict[str, tuple[int | float | None, int | float | None]]] = {}
         for specification in args.argument_range or ():
             parts = specification.split(":")
             if len(parts) != 4 or not parts[0].strip() or not parts[1].strip():
-                print(
-                    "error: --argument-range must use TOOL:ARG:MIN:MAX",
-                    file=sys.stderr,
+                return _emit_argument_error(
+                    "--argument-range must use TOOL:ARG:MIN:MAX", args.output_format
                 )
-                return 1
             tool_name, argument_name = parts[0].strip(), parts[1].strip()
             try:
                 lower = _parse_range_bound(parts[2])
                 upper = _parse_range_bound(parts[3])
             except ValueError:
-                print(
-                    "error: --argument-range needs finite numeric bounds and at least one bound",
-                    file=sys.stderr,
+                return _emit_argument_error(
+                    "--argument-range needs finite numeric bounds and at least one bound",
+                    args.output_format,
                 )
-                return 1
             if lower is None and upper is None:
-                print(
-                    "error: --argument-range needs finite numeric bounds and at least one bound",
-                    file=sys.stderr,
+                return _emit_argument_error(
+                    "--argument-range needs finite numeric bounds and at least one bound",
+                    args.output_format,
                 )
-                return 1
             tool_ranges = argument_ranges.setdefault(tool_name, {})
             selected_range = (lower, upper)
             if argument_name in tool_ranges and tool_ranges[argument_name] != selected_range:
-                print("error: conflicting --argument-range values", file=sys.stderr)
-                return 1
+                return _emit_argument_error(
+                    "conflicting --argument-range values", args.output_format
+                )
             tool_ranges[argument_name] = selected_range
         for index, (tool_name, ranges) in enumerate(argument_ranges.items(), start=1):
             try:
@@ -511,16 +1216,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             except ValueError:
-                print("error: invalid --argument-range configuration", file=sys.stderr)
-                return 1
+                return _emit_argument_error(
+                    "invalid --argument-range configuration", args.output_format
+                )
         for index, specification in enumerate(args.tool_result_before or (), start=1):
             tools = specification.split(":")
             if len(tools) != 2 or any(not tool.strip() for tool in tools):
-                print(
-                    "error: --tool-result-before must use TOOL_A:TOOL_B",
-                    file=sys.stderr,
+                return _emit_argument_error(
+                    "--tool-result-before must use TOOL_A:TOOL_B", args.output_format
                 )
-                return 1
             try:
                 invariants.append(
                     ToolResultBeforeToolInvariant(
@@ -530,19 +1234,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             except ValueError:
-                print(
-                    "error: invalid --tool-result-before configuration",
-                    file=sys.stderr,
+                return _emit_argument_error(
+                    "invalid --tool-result-before configuration", args.output_format
                 )
-                return 1
         for index, specification in enumerate(args.tool_result_status_before or (), start=1):
             parts = specification.split(":")
             if len(parts) != 3 or any(not part.strip() for part in parts):
-                print(
-                    "error: --tool-result-status-before must use TOOL_A:STATUS:TOOL_B",
-                    file=sys.stderr,
+                return _emit_argument_error(
+                    "--tool-result-status-before must use TOOL_A:STATUS:TOOL_B",
+                    args.output_format,
                 )
-                return 1
             prerequisite_tool, expected_status, dependent_tool = (part.strip() for part in parts)
             try:
                 invariants.append(
@@ -554,16 +1255,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             except ValueError:
-                print(
-                    "error: invalid --tool-result-status-before configuration",
-                    file=sys.stderr,
+                return _emit_argument_error(
+                    "invalid --tool-result-status-before configuration", args.output_format
                 )
-                return 1
         for index, specification in enumerate(args.tool_before or (), start=1):
             tools = specification.split(":")
             if len(tools) != 2 or any(not tool.strip() for tool in tools):
-                print("error: --tool-before must use TOOL_A:TOOL_B", file=sys.stderr)
-                return 1
+                return _emit_argument_error(
+                    "--tool-before must use TOOL_A:TOOL_B", args.output_format
+                )
             try:
                 invariants.append(
                     ToolPrecedenceInvariant(
@@ -573,34 +1273,47 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             except ValueError as exc:
-                print(f"error: {exc}", file=sys.stderr)
-                return 1
-        findings = analyze_trace(trace, invariants=invariants)
-        print(f"Findings: {len(findings)}")
-        for finding in findings:
-            print(f"  [{finding.severity.value}] {finding.summary} ({finding.finding_id})")
-            for evidence in finding.evidence:
-                print(f"    evidence: step {evidence.step_index}, event {evidence.event_id}")
-            print(f"    rule: {finding.rule_id} v{finding.rule_version}")
-            print(
-                f"    category: {finding.category}; "
-                f"confidence: {finding.confidence}; "
-                f"deterministic: {finding.deterministic}"
+                return _emit_argument_error(str(exc), args.output_format)
+        try:
+            findings = analyze_trace(trace, invariants=invariants)
+        except (TraceAnalysisError, TraceFormatError) as exc:
+            if isinstance(exc, TraceFormatError):
+                return _emit_trace_error(exc, args.output_format)
+            return _emit_error(
+                "Trace analysis failed",
+                output_format=args.output_format,
+                code="ANALYSIS.INVALID_TRACE",
+                exit_code=EXIT_VALIDATION_ERROR,
             )
-            print(f"    limitation: {finding.limitations}")
-        return 0
+        if args.output_format == "json":
+            source_lines = _source_event_lines(args.trace_file, trace)
+            print(
+                _json_text(
+                    {
+                        "finding_count": len(findings),
+                        "findings": [
+                            _finding_data(finding, trace, source_lines) for finding in findings
+                        ],
+                    }
+                ),
+                end="",
+            )
+        else:
+            print(f"Findings: {len(findings)}")
+            for finding in findings:
+                print(f"  [{finding.severity.value}] {finding.summary} ({finding.finding_id})")
+                for evidence in finding.evidence:
+                    print(f"    evidence: step {evidence.step_index}, event {evidence.event_id}")
+                print(f"    rule: {finding.rule_id} v{finding.rule_version}")
+                print(
+                    f"    category: {finding.category}; "
+                    f"confidence: {finding.confidence}; "
+                    f"deterministic: {finding.deterministic}"
+                )
+                print(f"    limitation: {finding.limitations}")
+        return EXIT_SUCCESS
 
-    print(f"Run: {trace.run_id}")
-    print(f"Events: {len(trace.events)}")
-    for event in trace.events:
-        correlation = (
-            f" correlation={event.correlation_id}" if event.correlation_id is not None else ""
-        )
-        print(
-            f"  {event.step_index} [{event.event_id}] {event.kind.value} "
-            f"@ {event.timestamp.isoformat()}{correlation}"
-        )
-    return 0
+    return EXIT_SUCCESS
 
 
 def _parse_range_bound(text: str) -> int | float | None:

@@ -8,6 +8,7 @@ from hashlib import sha256
 from faultweft.analysis import (
     EventEvidence,
     Finding,
+    KnownToolsInvariant,
     ToolArgumentRangesInvariant,
     ToolArgumentTypesInvariant,
     ToolArgumentValuesInvariant,
@@ -21,6 +22,7 @@ from faultweft.analysis import (
     analyze_trace,
 )
 from faultweft.models import Trace
+from faultweft.redaction import redact_trace
 
 
 class RegressionPreviewError(ValueError):
@@ -40,6 +42,10 @@ class RegressionTestPreview:
 
 
 _SUPPORTED_RULES: dict[type[TraceInvariant], tuple[str, str]] = {
+    KnownToolsInvariant: (
+        "unknown-tool",
+        "Rejects tool calls whose exact names are outside the configured allowlist.",
+    ),
     ToolSequenceInvariant: (
         "declared-tool-sequence",
         "Preserves the explicitly configured order of tool calls.",
@@ -100,10 +106,11 @@ def preview_regression_test(
     rule_id, explanation = rule_details
     if not isinstance(finding.finding_id, str) or not finding.finding_id:
         raise RegressionPreviewError("the finding could not be verified against this trace")
-    if finding.rule_id != rule_id or finding.run_id != trace.run_id:
+    sanitized_trace = redact_trace(trace)
+    if finding.rule_id != rule_id or finding.run_id != sanitized_trace.run_id:
         raise RegressionPreviewError("the finding could not be verified against this trace")
 
-    trace_evidence = {(event.event_id, event.step_index) for event in trace.events}
+    trace_evidence = {(event.event_id, event.step_index) for event in sanitized_trace.events}
     if (
         not isinstance(finding.evidence, tuple)
         or not finding.evidence
@@ -170,7 +177,18 @@ def _render_test_source(
         f"        invariant_id={_string_literal(invariant_id)},",
     ]
 
-    if isinstance(invariant, ToolSequenceInvariant):
+    if isinstance(invariant, KnownToolsInvariant):
+        known_tools = "{" + ", ".join(
+            _string_literal(tool) for tool in sorted(invariant.known_tools)
+        )
+        known_tools += "}"
+        lines.extend(
+            [
+                f"        known_tools=frozenset({known_tools}),",
+                "    )",
+            ]
+        )
+    elif isinstance(invariant, ToolSequenceInvariant):
         expected_tools = "(" + ", ".join(_string_literal(tool) for tool in invariant.expected_tools)
         if len(invariant.expected_tools) == 1:
             expected_tools += ","

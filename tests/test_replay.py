@@ -132,9 +132,9 @@ class TraceReplayTests(unittest.TestCase):
         result = replay.invoke("search", {"query": "weather"})
 
         self.assertEqual(result.tool_name, "search")
-        self.assertEqual(result.call_event_id, "call-1")
-        self.assertEqual(result.result_event_id, "result-1")
-        self.assertEqual(result.correlation_id, "interaction-1")
+        self.assertEqual(result.call_event_id, "[REDACTED]:event:0")
+        self.assertEqual(result.result_event_id, "[REDACTED]:event:1")
+        self.assertEqual(result.correlation_id, "[REDACTED]:correlation:1")
         self.assertEqual(result.result_payload["status"], "ok")
         self.assertEqual(replay.remaining_calls, 0)
         with self.assertRaisesRegex(TypeError, "read-only"):
@@ -167,6 +167,32 @@ class TraceReplayTests(unittest.TestCase):
 
         self.assertEqual(replay.remaining_calls, 1)
 
+    def test_replay_redacts_result_values_but_matches_original_arguments(self) -> None:
+        trace = trace_with(
+            tool_call(0, arguments={"api_key": "input-secret"}),
+            tool_result(
+                1,
+                payload={
+                    "status": "ok",
+                    "nested": {"access_token": "output-secret", "safe": "visible"},
+                },
+            ),
+        )
+        replay = TraceReplay(trace)
+
+        result = replay.invoke("search", {"api_key": "input-secret"})
+
+        self.assertEqual(
+            result.result_payload,
+            {
+                "status": "ok",
+                "nested": {"access_token": "[REDACTED]", "safe": "visible"},
+            },
+        )
+        self.assertEqual(trace.events[1].payload["nested"]["access_token"], "output-secret")
+        self.assertNotIn("input-secret", repr(result))
+        self.assertNotIn("output-secret", repr(result))
+
     def test_argument_object_key_order_does_not_change_match(self) -> None:
         replay = TraceReplay(
             trace_with(
@@ -180,7 +206,7 @@ class TraceReplayTests(unittest.TestCase):
 
         result = replay.invoke("search", {"page": 1, "query": "weather"})
 
-        self.assertEqual(result.result_event_id, "result-1")
+        self.assertEqual(result.result_event_id, "[REDACTED]:event:1")
 
     def test_failed_match_does_not_advance_and_does_not_echo_arguments(self) -> None:
         replay = TraceReplay(
@@ -197,7 +223,7 @@ class TraceReplayTests(unittest.TestCase):
         self.assertEqual(replay.remaining_calls, 1)
 
         result = replay.invoke("search", {"token": "recorded-secret"})
-        self.assertEqual(result.result_event_id, "result-1")
+        self.assertEqual(result.result_event_id, "[REDACTED]:event:1")
 
     def test_json_booleans_do_not_match_integer_arguments(self) -> None:
         replay = TraceReplay(
@@ -232,10 +258,10 @@ class TraceReplayTests(unittest.TestCase):
         self.assertEqual(replay.remaining_calls, 2)
         with self.assertRaisesRegex(ReplayError, "did not consume all"):
             replay.assert_complete()
-        self.assertEqual(replay.invoke("search").result_event_id, "result-search")
+        self.assertEqual(replay.invoke("search").result_event_id, "[REDACTED]:event:2")
         self.assertEqual(
             replay.invoke("fetch", {"url": "https://example.invalid"}).result_event_id,
-            "result-fetch",
+            "[REDACTED]:event:3",
         )
         replay.assert_complete()
         with self.assertRaisesRegex(ReplayError, "no remaining"):
@@ -243,7 +269,7 @@ class TraceReplayTests(unittest.TestCase):
 
         replay.reset()
         self.assertEqual(replay.remaining_calls, 2)
-        self.assertEqual(replay.invoke("search").result_event_id, "result-search")
+        self.assertEqual(replay.invoke("search").result_event_id, "[REDACTED]:event:2")
 
     def test_missing_correlation_id_or_result_is_rejected(self) -> None:
         missing_correlation = TraceReplay(

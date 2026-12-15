@@ -1,6 +1,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -91,6 +92,8 @@ class CliTests(unittest.TestCase):
                         str(trace_path),
                         "--expected-tools",
                         "search",
+                        "--test-root",
+                        str(self.folder),
                         "--write",
                         str(output_path),
                     )
@@ -126,6 +129,8 @@ class CliTests(unittest.TestCase):
                         str(trace_path),
                         "--expected-tools",
                         "search",
+                        "--test-root",
+                        str(self.folder),
                         "--write",
                         str(output_path),
                     )
@@ -150,6 +155,8 @@ class CliTests(unittest.TestCase):
                 str(trace_path),
                 "--expected-tools",
                 "search",
+                "--test-root",
+                str(self.folder),
                 "--write",
                 str(output_path),
             )
@@ -176,6 +183,8 @@ class CliTests(unittest.TestCase):
                 str(trace_path),
                 "--expected-tools",
                 "search",
+                "--test-root",
+                str(self.folder),
                 "--write",
                 str(output_path),
             )
@@ -202,6 +211,8 @@ class CliTests(unittest.TestCase):
                 str(trace_path),
                 "--expected-tools",
                 "search",
+                "--test-root",
+                str(self.folder),
                 "--write",
                 str(output_path),
             )
@@ -258,6 +269,19 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("private-event-id", stdout)
         self.assertEqual(stderr, "")
         self.assertEqual(set(self.folder.iterdir()), before)
+
+    def test_preview_test_supports_known_tools_allowlist_without_payload(self) -> None:
+        path = self.make_preview_trace_file()
+
+        code, stdout, stderr = self.run_cli("preview-test", str(path), "--known-tools", "search")
+
+        self.assertEqual(code, 0)
+        self.assertIn("unknown-tool", stdout)
+        self.assertIn("KnownToolsInvariant", stdout)
+        self.assertIn("known_tools=frozenset({'search'})", stdout)
+        self.assertNotIn("delete", stdout)
+        self.assertNotIn("private-preview-path", stdout)
+        self.assertEqual(stderr, "")
 
     def test_preview_test_supports_tool_precedence_without_payload_or_writes(self) -> None:
         timestamp = datetime(2026, 12, 14, tzinfo=timezone.utc)
@@ -578,7 +602,7 @@ class CliTests(unittest.TestCase):
 
         code, stdout, stderr = self.run_cli("preview-test", str(path), "--expected-tools", "search")
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "error: no matching finding is available for preview\n")
         self.assertNotIn(str(path), stderr)
@@ -591,7 +615,7 @@ class CliTests(unittest.TestCase):
             "preview-test", str(path), "--tool-before", "approve:send"
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "error: no matching finding is available for preview\n")
         self.assertNotIn(str(path), stderr)
@@ -645,7 +669,7 @@ class CliTests(unittest.TestCase):
             "preview-test", str(path), "--tool-result-before", "approve:send"
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "error: no matching finding is available for preview\n")
 
@@ -678,7 +702,7 @@ class CliTests(unittest.TestCase):
             "preview-test", str(path), "--require-argument", "search:query"
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "error: no matching finding is available for preview\n")
 
@@ -704,7 +728,7 @@ class CliTests(unittest.TestCase):
             "preview-test", str(path), "--argument-type", "search:query:string"
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "error: no matching finding is available for preview\n")
 
@@ -725,7 +749,7 @@ class CliTests(unittest.TestCase):
                     specification,
                 )
 
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 64)
                 self.assertEqual(stdout, "")
                 self.assertEqual(stderr, "error: invalid preview configuration\n")
                 self.assertNotIn("private-tool-name", stderr)
@@ -748,7 +772,7 @@ class CliTests(unittest.TestCase):
                     specification,
                 )
 
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 64)
                 self.assertEqual(stdout, "")
                 self.assertEqual(stderr, "error: invalid preview configuration\n")
                 self.assertNotIn("private-tool-name", stderr)
@@ -768,7 +792,7 @@ class CliTests(unittest.TestCase):
                     "preview-test", str(path), "--argument-type", specification
                 )
 
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 64)
                 self.assertEqual(stdout, "")
                 self.assertEqual(stderr, "error: invalid preview configuration\n")
                 self.assertNotIn("private-tool-name", stderr)
@@ -818,7 +842,7 @@ class CliTests(unittest.TestCase):
             with self.subTest(configuration=configuration):
                 code, stdout, stderr = self.run_cli("preview-test", str(path), *configuration)
 
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 64)
                 self.assertEqual(stdout, "")
                 self.assertEqual(stderr, "error: invalid preview configuration\n")
                 self.assertNotIn("private-tool-name", stderr)
@@ -834,7 +858,7 @@ class CliTests(unittest.TestCase):
             "preview-test", str(path), "--expected-tools", private_tool_name, ""
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 64)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "error: invalid preview configuration\n")
         self.assertNotIn(private_tool_name, stderr)
@@ -853,7 +877,7 @@ class CliTests(unittest.TestCase):
                     "preview-test", str(path), "--tool-before", specification
                 )
 
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 64)
                 self.assertEqual(stdout, "")
                 self.assertEqual(stderr, "error: invalid preview configuration\n")
                 self.assertNotIn("private-tool-name", stderr)
@@ -903,7 +927,7 @@ class CliTests(unittest.TestCase):
                 with redirect_stderr(stderr), self.assertRaises(SystemExit) as context:
                     main(arguments)
 
-                self.assertEqual(context.exception.code, 2)
+                self.assertEqual(context.exception.code, 64)
                 self.assertIn("usage: faultweft preview-test", stderr.getvalue())
 
     def test_validate_accepts_json_trace(self) -> None:
@@ -913,7 +937,8 @@ class CliTests(unittest.TestCase):
         code, stdout, stderr = self.run_cli("validate", str(path))
 
         self.assertEqual(code, 0)
-        self.assertIn("Valid trace: cli-run (1 event)", stdout)
+        self.assertIn("Valid trace (1 event)", stdout)
+        self.assertNotIn("cli-run", stdout)
         self.assertEqual(stderr, "")
 
     def test_inspect_accepts_jsonl_without_printing_payload(self) -> None:
@@ -924,8 +949,10 @@ class CliTests(unittest.TestCase):
         code, stdout, stderr = self.run_cli("inspect", str(path))
 
         self.assertEqual(code, 0)
-        self.assertIn("Run: cli-run", stdout)
-        self.assertIn(f"0 [{trace.events[0].event_id}] agent_message", stdout)
+        self.assertIn("Run: [REDACTED]:run", stdout)
+        self.assertIn("0 event=[REDACTED]:event:0 agent_message", stdout)
+        self.assertNotIn("cli-run", stdout)
+        self.assertNotIn(trace.events[0].event_id, stdout)
         self.assertNotIn("synthetic secret text", stdout)
         self.assertEqual(stderr, "")
 
@@ -935,7 +962,7 @@ class CliTests(unittest.TestCase):
 
         code, stdout, stderr = self.run_cli("validate", str(path))
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
         self.assertTrue(stderr.startswith("error:"))
         self.assertNotIn(str(path), stderr)
@@ -946,7 +973,7 @@ class CliTests(unittest.TestCase):
 
         code, stdout, stderr = self.run_cli("validate", str(path))
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 3)
         self.assertEqual(stdout, "")
         self.assertIn("extension must be .json or .jsonl", stderr)
 
@@ -985,7 +1012,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("Findings: 1", stdout)
         self.assertIn("explicit-error-event", stdout)
         self.assertIn("confidence: high", stdout)
-        self.assertIn("error-event-1", stdout)
+        self.assertIn("[REDACTED]:event:1", stdout)
+        self.assertNotIn("error-event-1", stdout)
         self.assertNotIn("private error detail", stdout)
         self.assertEqual(stderr, "")
 
@@ -1005,7 +1033,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("failed-tool-result", stdout)
-        self.assertIn("tool-event-1", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("tool-event-1", stdout)
         self.assertNotIn("private output", stdout)
         self.assertEqual(stderr, "")
 
@@ -1034,8 +1063,10 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("missing-tool-result", stdout)
         self.assertIn("[warning]", stdout)
-        self.assertIn("call-missing-1", stdout)
-        self.assertIn("finish-missing-1", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertIn("[REDACTED]:event:1", stdout)
+        self.assertNotIn("call-missing-1", stdout)
+        self.assertNotIn("finish-missing-1", stdout)
         self.assertNotIn("private query", stdout)
         self.assertEqual(stderr, "")
 
@@ -1119,9 +1150,59 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("declared-tool-sequence", stdout)
-        self.assertIn("unexpected-call", stdout)
+        self.assertIn("[REDACTED]:event:1", stdout)
+        self.assertNotIn("unexpected-call", stdout)
         self.assertNotIn("private path", stdout)
         self.assertEqual(stderr, "")
+
+    def test_analyze_checks_explicit_known_tools_in_json_without_name_or_payload(self) -> None:
+        path = self.make_preview_trace_file()
+
+        default_code, default_stdout, default_stderr = self.run_cli(
+            "analyze", str(path), "--format", "json"
+        )
+        code, stdout, stderr = self.run_cli(
+            "analyze", str(path), "--known-tools", "search", "--format", "json"
+        )
+        result = json.loads(stdout)
+
+        self.assertEqual(default_code, 0)
+        self.assertEqual(json.loads(default_stdout)["finding_count"], 0)
+        self.assertEqual(default_stderr, "")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["finding_count"], 1)
+        self.assertEqual(result["findings"][0]["code"], "TOOL.UNKNOWN_NAME")
+        self.assertEqual(result["findings"][0]["rule_id"], "unknown-tool")
+        self.assertEqual(result["findings"][0]["severity"], "warning")
+        self.assertNotIn("delete", stdout)
+        self.assertNotIn("private-preview-path", stdout)
+        self.assertNotIn("private-preview-event", stdout)
+        self.assertEqual(stderr, "")
+
+    def test_report_accepts_known_tools_allowlist(self) -> None:
+        path = self.make_preview_trace_file()
+
+        code, stdout, stderr = self.run_cli(
+            "report", str(path), "--known-tools", "search", "--format", "json"
+        )
+        report = json.loads(stdout)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(report["finding_count"], 1)
+        self.assertEqual(report["findings"][0]["code"], "TOOL.UNKNOWN_NAME")
+        self.assertNotIn("delete", stdout)
+        self.assertNotIn("private-preview-path", stdout)
+        self.assertEqual(stderr, "")
+
+    def test_analyze_rejects_blank_known_tool_name_generically(self) -> None:
+        path = self.make_preview_trace_file()
+
+        code, stdout, stderr = self.run_cli("analyze", str(path), "--known-tools", "")
+
+        self.assertEqual(code, 64)
+        self.assertEqual(stdout, "")
+        self.assertIn("invalid --known-tools configuration", stderr)
+        self.assertNotIn("delete", stderr)
 
     def test_analyze_checks_tool_precedence_without_printing_payload(self) -> None:
         timestamp = datetime(2026, 12, 13, tzinfo=timezone.utc)
@@ -1160,7 +1241,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("declared-tool-precedence", stdout)
-        self.assertIn("send-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("send-call", stdout)
         self.assertNotIn("private-secret", stdout)
         self.assertEqual(stderr, "")
 
@@ -1172,7 +1254,7 @@ class CliTests(unittest.TestCase):
             "analyze", str(path), "--tool-before", "missing-separator"
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 64)
         self.assertEqual(stdout, "")
         self.assertIn("TOOL_A:TOOL_B", stderr)
 
@@ -1182,7 +1264,7 @@ class CliTests(unittest.TestCase):
 
         code, stdout, stderr = self.run_cli("analyze", str(path), "--tool-before", "search:search")
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 64)
         self.assertEqual(stdout, "")
         self.assertIn("must differ", stderr)
 
@@ -1246,7 +1328,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Findings: 1", stdout)
         self.assertIn("tool-result-before-tool", stdout)
-        self.assertIn("send-call", stdout)
+        self.assertIn("[REDACTED]:event:1", stdout)
+        self.assertNotIn("send-call", stdout)
         for private_text in (
             "private-call-token",
             "private-message-body",
@@ -1499,7 +1582,7 @@ class CliTests(unittest.TestCase):
                     "analyze", str(path), "--tool-result-before", specification
                 )
 
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 64)
                 self.assertEqual(stdout, "")
                 self.assertIn(expected_error, stderr)
                 self.assertNotIn(private_text, stderr)
@@ -1522,7 +1605,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("required-tool-arguments", stdout)
-        self.assertIn("argument-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("argument-call", stdout)
         self.assertNotIn("private query", stdout)
         self.assertEqual(stderr, "")
 
@@ -1534,7 +1618,7 @@ class CliTests(unittest.TestCase):
             "analyze", str(path), "--require-argument", "missing-separator"
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 64)
         self.assertEqual(stdout, "")
         self.assertIn("TOOL:ARG", stderr)
 
@@ -1556,7 +1640,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("tool-argument-types", stdout)
-        self.assertIn("typed-argument-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("typed-argument-call", stdout)
         self.assertNotIn("private query text", stdout)
         self.assertEqual(stderr, "")
 
@@ -1568,7 +1653,7 @@ class CliTests(unittest.TestCase):
             "analyze", str(path), "--argument-type", "search:query:invalid"
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 64)
         self.assertEqual(stdout, "")
         self.assertIn("JSON types", stderr)
 
@@ -1597,7 +1682,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("Findings: 1", stdout)
-        self.assertIn("value-argument-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("value-argument-call", stdout)
         self.assertNotIn(actual_value, stdout)
         for allowed_value in allowed_values:
             self.assertNotIn(allowed_value, stdout)
@@ -1644,7 +1730,7 @@ class CliTests(unittest.TestCase):
             f":mode:{hidden_value}",
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 64)
         self.assertEqual(stdout, "")
         self.assertIn("--argument-value must use TOOL:ARG:VALUE", stderr)
         self.assertNotIn(hidden_value, stderr)
@@ -1673,7 +1759,8 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("Findings: 1", stdout)
-        self.assertIn("range-call", stdout)
+        self.assertIn("[REDACTED]:event:0", stdout)
+        self.assertNotIn("range-call", stdout)
         for private_value in (str(actual_value), lower_bound, upper_bound):
             self.assertNotIn(private_value, stdout)
         self.assertEqual(stderr, "")
@@ -1752,7 +1839,7 @@ class CliTests(unittest.TestCase):
                     "analyze", str(path), "--argument-range", specification
                 )
 
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 64)
                 self.assertEqual(stdout, "")
                 self.assertIn(expected_error, stderr)
                 self.assertNotIn(specification, stderr)
@@ -1770,7 +1857,7 @@ class CliTests(unittest.TestCase):
             "search:score:303.75:404.125",
         )
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 64)
         self.assertEqual(stdout, "")
         self.assertIn("conflicting --argument-range values", stderr)
         self.assertNotIn("101.25", stderr)

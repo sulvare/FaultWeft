@@ -4,6 +4,7 @@ import unittest
 from faultweft import (
     AgentEvent,
     EventKind,
+    KnownToolsInvariant,
     ToolArgumentsInvariant,
     ToolArgumentTypesInvariant,
     ToolArgumentValuesInvariant,
@@ -64,7 +65,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(lifecycle_findings), 1)
         self.assertEqual(
             [evidence.event_id for evidence in lifecycle_findings[0].evidence],
-            ["call-after-finish", "lifecycle-finish"],
+            ["[REDACTED]:event:1", "[REDACTED]:event:0"],
         )
 
     def test_lifecycle_findings_report_duplicate_terminal_events(self) -> None:
@@ -98,7 +99,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(lifecycle_findings), 1)
         self.assertEqual(
             [evidence.event_id for evidence in lifecycle_findings[0].evidence],
-            ["second-finish", "first-finish"],
+            ["[REDACTED]:event:1", "[REDACTED]:event:0"],
         )
 
     def test_partial_trace_has_no_lifecycle_finding(self) -> None:
@@ -192,21 +193,19 @@ class AnalysisTests(unittest.TestCase):
             ),
         )
 
-        expected_result_ids = (
-            "result-without-id",
-            "result-unknown-id",
-            "result-before-call",
-            "ambiguous-result",
-        )
-        for trace, expected_result_id in zip(traces, expected_result_ids, strict=True):
-            with self.subTest(result=expected_result_id):
+        expected_result_steps = (0, 0, 0, 2)
+        for trace, expected_step in zip(traces, expected_result_steps, strict=True):
+            with self.subTest(result=expected_step):
                 findings = [
                     finding
                     for finding in analyze_trace(trace)
                     if finding.rule_id == "tool-result-without-call"
                 ]
                 self.assertEqual(len(findings), 1)
-                self.assertEqual(findings[0].evidence[0].event_id, expected_result_id)
+                self.assertEqual(
+                    findings[0].evidence[0].event_id,
+                    f"[REDACTED]:event:{expected_step}",
+                )
 
     def make_tool_attempt(
         self,
@@ -267,7 +266,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         finding = findings[0]
         self.assertEqual(finding.rule_id, "explicit-error-event")
-        self.assertEqual(finding.evidence[0].event_id, "event-0")
+        self.assertEqual(finding.evidence[0].event_id, "[REDACTED]:event:0")
         self.assertEqual(finding.evidence[0].step_index, 0)
         self.assertTrue(finding.deterministic)
         self.assertEqual(finding.confidence, "high")
@@ -320,7 +319,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0].rule_id, "failed-tool-result")
         self.assertEqual(findings[0].category, "tool_error")
-        self.assertEqual(findings[0].evidence[0].event_id, "failed-tool-event")
+        self.assertEqual(findings[0].evidence[0].event_id, "[REDACTED]:event:1")
         self.assertNotIn("private tool output", repr(findings))
 
     def test_failed_status_values_are_case_and_space_insensitive(self) -> None:
@@ -412,7 +411,10 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0].rule_id, "missing-tool-result")
         self.assertEqual(findings[0].severity.value, "warning")
-        self.assertEqual([item.event_id for item in findings[0].evidence], ["call-1", "finish-1"])
+        self.assertEqual(
+            [item.event_id for item in findings[0].evidence],
+            ["[REDACTED]:event:0", "[REDACTED]:event:1"],
+        )
 
     def test_correlated_result_prevents_missing_result_finding(self) -> None:
         events = (
@@ -571,7 +573,12 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(retry_findings[0].severity.value, "warning")
         self.assertEqual(
             [item.event_id for item in retry_findings[0].evidence],
-            ["call-0", "result-0", "call-1", "result-1"],
+            [
+                "[REDACTED]:event:0",
+                "[REDACTED]:event:1",
+                "[REDACTED]:event:2",
+                "[REDACTED]:event:3",
+            ],
         )
         self.assertNotIn("private search term", repr(retry_findings))
         self.assertNotIn("private result output", repr(retry_findings))
@@ -708,8 +715,175 @@ class AnalysisTests(unittest.TestCase):
 
         self.assertEqual(len(workflow_findings), 1)
         self.assertIn("report-flow", workflow_findings[0].summary)
-        self.assertEqual(workflow_findings[0].evidence[0].event_id, "unexpected-call")
+        self.assertEqual(workflow_findings[0].evidence[0].event_id, "[REDACTED]:event:1")
         self.assertEqual(workflow_findings[0].severity.value, "warning")
+
+    def test_empty_declared_tool_sequence_only_accepts_runs_without_tool_calls(self) -> None:
+        finished = AgentEvent(
+            "workflow-run",
+            0,
+            EventKind.RUN_FINISHED,
+            datetime(2026, 12, 13, tzinfo=timezone.utc),
+            event_id="workflow-finish",
+        )
+        no_tools = Trace("workflow-run", (finished,))
+        expected_none = ToolSequenceInvariant("no-tools", ())
+
+        self.assertNotIn(
+            "declared-tool-sequence",
+            [item.rule_id for item in analyze_trace(no_tools, invariants=(expected_none,))],
+        )
+
+        unexpected_call = AgentEvent(
+            "workflow-run",
+            0,
+            EventKind.TOOL_CALL,
+            datetime(2026, 12, 13, tzinfo=timezone.utc),
+            {"name": "search"},
+            event_id="search-call",
+        )
+        finished_after_call = AgentEvent(
+            "workflow-run",
+            1,
+            EventKind.RUN_FINISHED,
+            datetime(2026, 12, 13, tzinfo=timezone.utc),
+            event_id="workflow-finish-after-call",
+        )
+        with_tool = Trace("workflow-run", (unexpected_call, finished_after_call))
+        findings = analyze_trace(with_tool, invariants=(expected_none,))
+
+        self.assertEqual([item.rule_id for item in findings], ["declared-tool-sequence"])
+
+    def test_unknown_tool_rule_uses_explicit_allowlist_on_partial_traces(self) -> None:
+        timestamp = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        events = (
+            AgentEvent(
+                "allowlist-run",
+                0,
+                EventKind.TOOL_CALL,
+                timestamp,
+                {"name": "search"},
+                event_id="allowed-call",
+            ),
+            AgentEvent(
+                "allowlist-run",
+                1,
+                EventKind.TOOL_CALL,
+                timestamp,
+                {"name": "delete", "secret": "payload-secret"},
+                event_id="unknown-call-1",
+            ),
+            AgentEvent(
+                "allowlist-run",
+                2,
+                EventKind.TOOL_CALL,
+                timestamp,
+                {"name": "delete"},
+                event_id="unknown-call-2",
+            ),
+            AgentEvent(
+                "allowlist-run",
+                3,
+                EventKind.TOOL_RESULT,
+                timestamp,
+                {"name": "delete"},
+                event_id="result-with-name-only",
+            ),
+        )
+        trace = Trace("allowlist-run", events)
+        invariant = KnownToolsInvariant("approved-tools", frozenset({" search ", "search"}))
+
+        self.assertEqual(invariant.known_tools, frozenset({"search"}))
+        self.assertNotIn("unknown-tool", [item.rule_id for item in analyze_trace(trace)])
+
+        findings = [
+            item
+            for item in analyze_trace(trace, invariants=(invariant,))
+            if item.rule_id == "unknown-tool"
+        ]
+
+        self.assertEqual(len(findings), 2)
+        self.assertEqual([item.evidence[0].step_index for item in findings], [1, 2])
+        self.assertEqual(findings[0].category, "tool_policy_violation")
+        self.assertEqual(findings[0].severity.value, "warning")
+        self.assertEqual(findings[0].evidence[0].event_id, "[REDACTED]:event:1")
+        self.assertNotIn("delete", repr(findings))
+        self.assertNotIn("payload-secret", repr(findings))
+        self.assertEqual(
+            findings,
+            [
+                item
+                for item in analyze_trace(trace, invariants=(invariant,))
+                if item.rule_id == "unknown-tool"
+            ],
+        )
+
+    def test_unknown_tool_rule_requires_valid_configuration_and_exact_names(self) -> None:
+        with self.assertRaisesRegex(ValueError, "non-empty tool names"):
+            KnownToolsInvariant("empty-tools", frozenset())
+        with self.assertRaisesRegex(ValueError, "collection of tool names"):
+            KnownToolsInvariant("string-tools", "search")  # type: ignore[arg-type]
+        with self.assertRaisesRegex(ValueError, "non-empty tool names"):
+            KnownToolsInvariant("invalid-tools", frozenset({"search", " "}))
+
+        timestamp = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        trace = Trace(
+            "case-sensitive-run",
+            (
+                AgentEvent(
+                    "case-sensitive-run",
+                    0,
+                    EventKind.TOOL_CALL,
+                    timestamp,
+                    {"name": "Search"},
+                    event_id="case-mismatch-call",
+                ),
+                AgentEvent(
+                    "case-sensitive-run",
+                    1,
+                    EventKind.TOOL_CALL,
+                    timestamp,
+                    {"name": " search "},
+                    event_id="whitespace-mismatch-call",
+                ),
+                AgentEvent(
+                    "case-sensitive-run",
+                    2,
+                    EventKind.RUN_FINISHED,
+                    timestamp,
+                    event_id="case-finish",
+                ),
+            ),
+        )
+
+        findings = analyze_trace(
+            trace,
+            invariants=(KnownToolsInvariant("known-search", frozenset({"search"})),),
+        )
+
+        self.assertEqual([item.rule_id for item in findings], ["unknown-tool", "unknown-tool"])
+
+    def test_unknown_tool_rule_ignores_missing_or_malformed_names(self) -> None:
+        timestamp = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        payloads = ({}, {"name": None}, {"name": 42}, {"name": " "})
+        events = tuple(
+            AgentEvent(
+                "malformed-tool-run",
+                index,
+                EventKind.TOOL_CALL,
+                timestamp,
+                payload,
+                event_id=f"malformed-call-{index}",
+            )
+            for index, payload in enumerate(payloads)
+        )
+
+        findings = analyze_trace(
+            Trace("malformed-tool-run", events),
+            invariants=(KnownToolsInvariant("known-tools", frozenset({"search"})),),
+        )
+
+        self.assertNotIn("unknown-tool", [item.rule_id for item in findings])
 
     def test_missing_expected_call_uses_run_finish_as_evidence(self) -> None:
         events = (
@@ -738,7 +912,7 @@ class AnalysisTests(unittest.TestCase):
             item for item in findings if item.rule_id == "declared-tool-sequence"
         )
 
-        self.assertEqual(workflow_finding.evidence[0].event_id, "workflow-finish")
+        self.assertEqual(workflow_finding.evidence[0].event_id, "[REDACTED]:event:1")
 
     def test_declared_sequence_waits_for_run_finished(self) -> None:
         trace = Trace(
@@ -852,7 +1026,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(precedence_findings), 1)
         self.assertEqual(
             precedence_findings[0].evidence[0].event_id,
-            "send-before-approval",
+            "[REDACTED]:event:0",
         )
         self.assertEqual(precedence_findings[0].severity.value, "warning")
         self.assertNotIn("private-secret", repr(precedence_findings))
@@ -935,7 +1109,7 @@ class AnalysisTests(unittest.TestCase):
         ]
 
         self.assertEqual(len(precedence_findings), 1)
-        self.assertEqual(precedence_findings[0].evidence[0].event_id, "send-after-finish")
+        self.assertEqual(precedence_findings[0].evidence[0].event_id, "[REDACTED]:event:1")
 
     def test_tool_precedence_rejects_identical_tool_names(self) -> None:
         with self.assertRaisesRegex(ValueError, "must differ"):
@@ -1052,7 +1226,7 @@ class AnalysisTests(unittest.TestCase):
         ]
 
         self.assertEqual(len(result_order_findings), 1)
-        self.assertEqual(result_order_findings[0].evidence[0].event_id, "send-call")
+        self.assertEqual(result_order_findings[0].evidence[0].event_id, "[REDACTED]:event:1")
 
     def test_tool_result_before_tool_rejects_result_after_dependent(self) -> None:
         events = (
@@ -1174,7 +1348,7 @@ class AnalysisTests(unittest.TestCase):
         ]
 
         self.assertEqual(len(result_order_findings), 1)
-        self.assertEqual(result_order_findings[0].evidence[0].event_id, "send-before-result")
+        self.assertEqual(result_order_findings[0].evidence[0].event_id, "[REDACTED]:event:1")
 
     def test_tool_result_before_tool_requires_result_after_prerequisite(self) -> None:
         events = (
@@ -1328,7 +1502,7 @@ class AnalysisTests(unittest.TestCase):
 
         self.assertEqual(len(argument_findings), 1)
         self.assertEqual(argument_findings[0].category, "tool_argument_violation")
-        self.assertEqual(argument_findings[0].evidence[0].event_id, "argument-call")
+        self.assertEqual(argument_findings[0].evidence[0].event_id, "[REDACTED]:event:0")
         self.assertNotIn("private", repr(argument_findings))
         self.assertNotIn("secret-value-that-must-not-leak", repr(argument_findings))
 
@@ -1355,6 +1529,68 @@ class AnalysisTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-empty names"):
             ToolArgumentsInvariant("search-required", "search", frozenset())
 
+    def test_argument_invariants_do_not_require_an_unseen_tool_to_be_called(self) -> None:
+        event = AgentEvent(
+            "argument-run",
+            0,
+            EventKind.TOOL_CALL,
+            datetime(2026, 12, 13, tzinfo=timezone.utc),
+            {"name": "fetch", "arguments": {}},
+            event_id="fetch-call",
+        )
+        trace = Trace("argument-run", (event,))
+        invariants = (
+            ToolArgumentsInvariant("search-needs-query", "search", frozenset({"query"})),
+            ToolArgumentTypesInvariant("search-query-type", "search", {"query": "string"}),
+            ToolArgumentValuesInvariant(
+                "search-query-value", "search", {"query": frozenset({"safe"})}
+            ),
+            ToolArgumentRangesInvariant("search-page-range", "search", {"page": (1, 5)}),
+        )
+
+        self.assertEqual(analyze_trace(trace, invariants=invariants), ())
+
+    def test_argument_invariants_reject_missing_null_and_non_object_arguments(self) -> None:
+        timestamp = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        missing = object()
+        argument_values = (missing, None, [], "private-argument-text")
+        events = tuple(
+            AgentEvent(
+                "argument-boundary-run",
+                index,
+                EventKind.TOOL_CALL,
+                timestamp,
+                {"name": "search"}
+                if arguments is missing
+                else {"name": "search", "arguments": arguments},
+                event_id=f"invalid-arguments-{index}",
+            )
+            for index, arguments in enumerate(argument_values)
+        )
+        invariants = (
+            ToolArgumentsInvariant("search-needs-query", "search", frozenset({"query"})),
+            ToolArgumentTypesInvariant("search-query-type", "search", {"query": "string"}),
+            ToolArgumentValuesInvariant(
+                "search-query-value", "search", {"query": frozenset({"safe"})}
+            ),
+            ToolArgumentRangesInvariant("search-page-range", "search", {"page": (1, 5)}),
+        )
+
+        findings = analyze_trace(
+            Trace("argument-boundary-run", events),
+            invariants=invariants,
+        )
+
+        expected_rules = {
+            "required-tool-arguments",
+            "tool-argument-types",
+            "tool-argument-values",
+            "tool-argument-ranges",
+        }
+        self.assertEqual({item.rule_id for item in findings}, expected_rules)
+        self.assertEqual(len(findings), len(argument_values) * len(expected_rules))
+        self.assertNotIn("private-argument-text", repr(findings))
+
     def test_argument_type_invariant_checks_json_types_without_exposing_values(self) -> None:
         event = AgentEvent(
             "argument-run",
@@ -1377,7 +1613,7 @@ class AnalysisTests(unittest.TestCase):
         type_findings = [item for item in findings if item.rule_id == "tool-argument-types"]
 
         self.assertEqual(len(type_findings), 1)
-        self.assertEqual(type_findings[0].evidence[0].event_id, "typed-argument-call")
+        self.assertEqual(type_findings[0].evidence[0].event_id, "[REDACTED]:event:0")
         self.assertNotIn("secret-value-that-must-not-leak", repr(type_findings))
         self.assertNotIn("42", type_findings[0].summary)
 
@@ -1496,7 +1732,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(len(value_findings), 3)
         self.assertEqual(
             [item.evidence[0].event_id for item in value_findings],
-            ["missing-mode", "numeric-mode", "forbidden-mode"],
+            ["[REDACTED]:event:0", "[REDACTED]:event:1", "[REDACTED]:event:2"],
         )
         for private_text in ("private-key-name", "allowed-secret", "forbidden-secret"):
             self.assertNotIn(private_text, repr(value_findings))
@@ -1642,11 +1878,11 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(
             [item.evidence[0].event_id for item in range_findings],
             [
-                "range-missing",
-                "range-boolean",
-                "range-string",
-                "range-too-low",
-                "range-too-high",
+                "[REDACTED]:event:0",
+                "[REDACTED]:event:1",
+                "[REDACTED]:event:2",
+                "[REDACTED]:event:3",
+                "[REDACTED]:event:4",
             ],
         )
         self.assertTrue(all(item.severity.value == "error" for item in range_findings))

@@ -145,7 +145,7 @@ class ToolResultStatusBeforeToolTests(unittest.TestCase):
         )
 
         self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0].evidence[0].event_id, "send-call")
+        self.assertEqual(findings[0].evidence[0].event_id, "[REDACTED]:event:2")
 
     def test_reports_result_without_status(self) -> None:
         findings = self.status_findings(
@@ -206,7 +206,7 @@ class ToolResultStatusBeforeToolTests(unittest.TestCase):
         rendered = repr(findings)
 
         self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0].evidence[0].event_id, "send-call")
+        self.assertEqual(findings[0].evidence[0].event_id, "[REDACTED]:event:2")
         self.assertNotIn(private_status, rendered)
         self.assertNotIn(private_expected, rendered)
         self.assertNotIn("private result body", rendered)

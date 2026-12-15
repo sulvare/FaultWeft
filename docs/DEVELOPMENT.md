@@ -39,7 +39,7 @@ mypy src
 python -m pytest
 ```
 
-CI устанавливает тестовые и необязательные зависимости LangChain и выполняет проверки на Python 3.11 и 3.12: Ruff, форматирование кода и примеров анализа, mypy и тесты. Затем CI собирает wheel в отдельной среде, устанавливает его, проверяет команду `faultweft` и SPDX-метаданные лицензии. Для разработки только ядра достаточно `python -m pip install -e ".[dev]"`; тест интеграции будет пропущен, если LangChain Core не установлен. Ruff проверяет стиль и форматирование; mypy проверяет аннотации типов.
+CI устанавливает тестовые и необязательные зависимости LangChain и выполняет проверки на Python 3.11 и 3.12 в Ubuntu: Ruff, форматирование кода и примеров анализа, mypy и тесты. Отдельная job запускает CLI-тесты и JSON-команды на Windows и macOS под Python 3.11. Затем основная job собирает wheel в отдельной среде, устанавливает его, проверяет команду `faultweft` и SPDX-метаданные лицензии. Для разработки только ядра достаточно `python -m pip install -e ".[dev]"`; тест интеграции будет пропущен, если LangChain Core не установлен. Ruff проверяет стиль и форматирование; mypy проверяет аннотации типов.
 
 Полезные ручные проверки примеров:
 
@@ -52,6 +52,7 @@ python -m faultweft analyze examples/tool_failure_trace.json
 python -m faultweft analyze examples/missing_tool_result_trace.json
 python -m faultweft analyze examples/retry_loop_trace.json
 python -m faultweft analyze examples/sample_trace.jsonl --expected-tools search
+python -m faultweft analyze examples/sample_trace.jsonl --known-tools search summarize
 python -m faultweft analyze examples/sample_trace.jsonl --tool-before fetch:search
 python -m faultweft analyze examples/sample_trace.jsonl --tool-result-before fetch:search
 python -m faultweft analyze examples/sample_trace.jsonl --tool-result-status-before fetch:ok:search
@@ -61,19 +62,25 @@ python -m faultweft analyze examples/missing_argument_trace.json --require-argum
 python -m faultweft analyze examples/missing_argument_trace.json --argument-type search:query:string
 ```
 
-Тесты не должны требовать сети или реального ключа модели. JSON/JSONL-примеры должны быть синтетическими.
+Тесты не должны требовать сети или реального ключа модели. JSON/JSONL-примеры должны быть синтетическими. Для трасс проверяй чтение старых версий, потоковую обработку JSONL, точность ошибок строк/байтов и поведение при превышении лимитов.
 
 ## Запись трасс из Python
 
-`TraceRecorder(run_id)` собирает события в памяти. `record(kind, payload, correlation_id=...)` добавляет событие; `snapshot()` возвращает текущую непустую трассу, а `finish()` добавляет `run_finished` и возвращает завершённую трассу. Запись без `finish()` остаётся частичной.
+`TraceRecorder(run_id)` собирает события в памяти. `record(kind, payload, ...)` принимает `correlation_id`, `source`, `parent_event_id`, `duration_ms` и `status`; `snapshot()` возвращает текущую непустую трассу, а `finish()` добавляет `run_finished` и возвращает завершённую трассу. Запись без `finish()` остаётся частичной.
+
+`TraceSession(run_id, output_path)` объединяет запись и управление одним запуском в файл JSONL. При создании он добавляет `run_started`; `record()` сохраняет события с временными метками и связями; `finish()` добавляет `run_finished` и публикует файл. У `record()` те же дополнительные поля, что и у `TraceRecorder`. Можно использовать `with TraceSession(...) as session:`: обычный выход завершает запуск, выход из-за исключения сохраняет `run_finished` со статусом `failed` и передаёт исключение вызывающему коду. Для каждого запуска нужен отдельный путь `.jsonl`; существующий файл не перезаписывается, несколько запусков в один файл не добавляются.
+
+События записываются в соседний файл `.partial` после очистки известных чувствительных полей в `payload` и `metadata`. `source`, `status`, timestamps и произвольный текст сохраняются без изменений; не помещай в них секреты или персональные данные. Текущий staging-путь доступен через `session.partial_path`. Целевой `.jsonl` появляется только после успешного завершения записи; затем `.partial` удаляется. Если процесс аварийно остановится, `.partial` может остаться и его последняя строка может быть неполной; такой файл не считается готовой трассой. Пример запуска: `python examples/sdk_jsonl_session.py ./synthetic-session.jsonl`.
 
 Запусти синтетический пример SDK без сохранения файла: `python examples/sdk_recording.py`. Полный пример «запись → finding → preview-тест → replay» запускается командой `python examples/end_to_end_synthetic.py`. В выводе проверь строку `Finding rule: declared-tool-sequence` и завершение `Replay complete: 0 calls remaining`. Он использует только синтетические данные, выводит шаблон в терминал и не сохраняет и не запускает его; имя сгенерированного теста может меняться.
 
-Сохранение выполняется только по явному вызову `write_trace_file(trace, path)`. Функция создаёт новый локальный JSON/JSONL-файл и очищает стандартные известные чувствительные поля; существующий файл не перезаписывается. Если не удаётся удалить скрытый временный файл `.faultweft-*.tmp`, запись сообщает об ошибке: целевой файл уже мог появиться, а временный файл может остаться в папке output; после сбоя записи он может быть неполным. Удаление временного файла не гарантируется. Запись и анализ ядра не обращаются к сети. Синтетический пример с вызовом и результатом `search` есть в [README](../README.md#current-scope).
+Сериализаторы `trace_to_dict`, `trace_to_json` и `trace_to_jsonl` очищают известные чувствительные поля и заменяют структурные ID перед возвратом данных. JSONL можно выдавать по одной строке через `iter_trace_jsonl_lines` или записывать прямо в текстовый поток через `write_trace_jsonl`; `trace_from_jsonl_lines` принимает поток строк/байтов. `TraceReplay` использует исходные аргументы только для сопоставления внутри процесса, затем возвращает очищенный результат. Сырые данные `Trace`, `TraceRecorder` и `TraceSession` остаются в памяти без изменений; не печатай их напрямую.
+
+Сохранение выполняется только по явному вызову `write_trace_file(trace, path)`. Функция создаёт новый локальный JSON/JSONL-файл и очищает известные чувствительные поля; существующий файл не перезаписывается. JSONL файл обрабатывается построчно через временный файл и публикуется целиком после успешной записи. Очистка не ищет секреты в свободном тексте и не распознаёт неизвестные имена полей. Если не удаётся удалить скрытый временный файл `.faultweft-*.tmp`, запись сообщает об ошибке: целевой файл уже мог появиться, а временный файл может остаться в папке output; после сбоя записи он может быть неполным. Удаление временного файла не гарантируется. Запись и анализ ядра не обращаются к сети. Синтетический пример с вызовом и результатом `search` есть в [README](../README.md#current-scope).
 
 ## Предварительный просмотр регрессионного теста
 
-`preview_regression_test(trace, finding, invariant)` создаёт объект `RegressionTestPreview` в памяти. Поддержаны `ToolSequenceInvariant`, `ToolPrecedenceInvariant`, `ToolResultBeforeToolInvariant`, `ToolResultStatusBeforeToolInvariant`, `ToolArgumentsInvariant`, `ToolArgumentTypesInvariant`, `ToolArgumentValuesInvariant` и `ToolArgumentRangesInvariant`. Встроенные findings детекторов не поддерживаются.
+`preview_regression_test(trace, finding, invariant)` создаёт объект `RegressionTestPreview` в памяти. Поддержаны `KnownToolsInvariant`, `ToolSequenceInvariant`, `ToolPrecedenceInvariant`, `ToolResultBeforeToolInvariant`, `ToolResultStatusBeforeToolInvariant`, `ToolArgumentsInvariant`, `ToolArgumentTypesInvariant`, `ToolArgumentValuesInvariant` и `ToolArgumentRangesInvariant`. Встроенные findings детекторов не поддерживаются.
 
 Пример для finding, полученного по поддерживаемому инварианту:
 
@@ -91,10 +98,11 @@ print(preview.source)
 
 `preview.source` — шаблон pytest с fixture `trace_under_test`. Эта fixture должна передать `Trace`, полученную или записанную при выполнении конкретного агента. Сам сгенерированный тест лишь вызывает `analyze_trace(trace_under_test, ...)` и не запускает агента. Настроенные имена, allowlist-значения и числовые границы могут быть в шаблоне; payload трассы и фактические значения аргументов туда не включаются. Не передавай секреты в настройки инвариантов. Перед использованием вручную проверь шаблон и подключи его к существующему harness, который запускает агента и передаёт записанную трассу. `preview_regression_test` только возвращает объект в памяти; он ничего не сохраняет и не запускает.
 
-CLI-preview поддерживает восемь взаимоисключающих вариантов: ожидаемую последовательность, требование более раннего вызова, требование связанного результата, требование статуса связанного результата, обязательное имя аргумента, тип аргумента, allowlist строковых значений и числовой диапазон. Параметры значений и диапазонов можно повторять для нескольких аргументов одного инструмента.
+CLI-preview поддерживает девять взаимоисключающих вариантов: allowlist имён инструментов, ожидаемую последовательность, требование более раннего вызова, требование связанного результата, требование статуса связанного результата, обязательное имя аргумента, тип аргумента, allowlist строковых значений и числовой диапазон. Параметры значений и диапазонов можно повторять для нескольких аргументов одного инструмента.
 
 ```bash
 faultweft preview-test examples/sample_trace.jsonl --expected-tools search summarize
+faultweft preview-test examples/sample_trace.jsonl --known-tools search summarize
 faultweft preview-test examples/sample_trace.jsonl --tool-before fetch:search
 faultweft preview-test examples/sample_trace.jsonl --tool-result-before fetch:search
 faultweft preview-test TRACE --tool-result-status-before fetch:ok:search
@@ -105,6 +113,19 @@ faultweft preview-test TRACE --argument-range search:page:1:5
 ```
 
 Укажи ровно один вариант: `--expected-tools TOOL...`, `--tool-before TOOL_A:TOOL_B`, `--tool-result-before TOOL_A:TOOL_B`, `--tool-result-status-before TOOL_A:STATUS:TOOL_B`, `--require-argument TOOL:ARG`, `--argument-type TOOL:ARG:TYPE`, `--argument-value TOOL:ARG:VALUE` или `--argument-range TOOL:ARG:MIN:MAX`. Для значений и диапазонов можно повторять один параметр; все повторения должны относиться к одному инструменту. У `--argument-value` первые два двоеточия отделяют имя инструмента и аргумента, а остальная часть — значение, включая пустое значение. У `--argument-range` нужно ровно четыре части; пустая граница означает открытый конец. Настроенные строки allowlist и границы могут попасть в исходник шаблона, значения из payload трассы не попадают. Добавь `--write PATH.py`, только если нужно сохранить шаблон. Последовательность, предшествование, связанный результат и статус результата требуют matching finding в трассе с `run_finished`. Правило `--tool-result-status-before` требует уникальный вызов `TOOL_A` и коррелированный результат между ним и каждым вызовом `TOOL_B`; сравнивается только верхнеуровневая строка `payload.status` после удаления пробелов по краям и без учёта регистра. Оно не доказывает, что настроенный статус означает успех. Синтаксис состоит ровно из трёх частей `TOOL_A:STATUS:TOOL_B`; двоеточия в этих значениях не поддерживаются. `--require-argument` обнаруживает вызов указанного инструмента, где отсутствует заданное верхнеуровневое имя аргумента; для него `run_finished` не требуется. `--argument-type` проверяет только объявленный JSON-тип верхнеуровневого аргумента; отсутствие аргумента или другой тип создают finding. `--argument-value` проверяет точные строки, `--argument-range` — включительные числовые границы; оба правила могут сообщить finding без `run_finished`. Правило `--tool-before` проверяет только наличие более раннего вызова `TOOL_A`; результат и успех оно не проверяет. Правило `--tool-result-before` требует уникальный вызов `TOOL_A` и хотя бы один результат с тем же `correlation_id` после этого вызова и строго до вызова `TOOL_B`. Если у ID несколько вызовов, он неоднозначен и не служит доказательством. Даже `status=failed` подтверждает только факт записи, не успех инструмента. CLI печатает шаблон в stdout и никогда его не запускает. При `--write` шаблон выводится до запроса подтверждения `yes`; отказ или EOF ничего не сохраняют, а запуск без интерактивного терминала сообщает ошибку. Fixture `trace_under_test` нужно отдельно подключить к трассе, полученной при выполнении агента. Встроенные findings детекторов автоматом в preview не преобразуются.
+
+CLI `preview-test --write` записывает только в `--test-root` (по умолчанию `tests`); путь проверяется после разрешения symlink. Записанный шаблон можно запустить отдельной командой `run-test` — только под явно выбранной доверенной папкой и после интерактивного подтверждения `run`.
+
+### Запуск доверенного регрессионного теста
+
+`run-test` запускает один `.py`-файл под доверенным корнем. Команда фиксирована на `python -m pytest`, не принимает дополнительные pytest-флаги и имеет таймаут от 1 до 300 секунд. Окружение сокращено; stdout и stderr ограничены 16 KiB на поток, очищаются по известным шаблонам секретов и обрезаются. Очистка best effort.
+
+```text
+faultweft run-test examples/regression_cycle/before_fix/test_regression.py --trusted-root examples/regression_cycle/before_fix
+faultweft run-test examples/regression_cycle/after_fix/test_regression.py --trusted-root examples/regression_cycle/after_fix
+```
+
+Оба примера используют синтетические данные: первый ожидаемо завершается с ошибкой, второй проходит. Нужен установленный pytest. Runner не является песочницей: доверенный код может читать локальные файлы и обращаться к сети. Не запускай неизвестные тесты.
 
 ### Результат предшественника перед зависимым вызовом
 
@@ -155,6 +176,6 @@ faultweft preview-test TRACE --argument-range search:page::5
 
 Границы включаются; оставь `MIN` или `MAX` пустым, чтобы задать открытый конец. Повтори параметр для другого аргумента того же инструмента. Границы должны быть конечными числами, а две пустые границы недопустимы. Finding не требует `run_finished`; настроенные границы могут появиться в шаблоне, фактические значения из трассы не включаются.
 
-Для записи через Python API после проверки вызови `write_regression_test_preview(preview, path)`. Writer принимает только reviewable preview, требует расширение `.py`, создаёт новый файл атомарно, отказывается перезаписывать существующий и не запускает шаблон. API не спрашивает подтверждение: явным действием является сам вызов writer. При сбое очистки временного файла сообщается ошибка; целевой файл уже мог появиться, а скрытая временная копия может остаться.
+Для записи через Python API после проверки вызови `write_regression_test_preview(preview, path, allowed_root=...)`. Writer принимает только reviewable preview, разрешает путь только под выбранным корнем (по умолчанию `tests`), требует расширение `.py`, создаёт новый файл атомарно, отказывается перезаписывать существующий и не запускает шаблон. API не спрашивает подтверждение: явным действием является сам вызов writer. При сбое очистки временного файла сообщается ошибка; целевой файл уже мог появиться, а скрытая временная копия может остаться.
 
-Следующий этап — безопасный запуск сохранённого теста отдельно; текущие preview и writer шаблон не исполняют.
+Сохранённый тест запускается только отдельной командой `run-test` после проверки канонического пути и интерактивного подтверждения; перед вводом `run` CLI показывает проверенный файл и trusted root. Это runner для доверенного кода, а не песочница.

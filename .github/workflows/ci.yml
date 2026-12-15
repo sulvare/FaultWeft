@@ -48,3 +48,34 @@ jobs:
           "$RUNNER_TEMP/wheel-check/bin/python" -m pip install --no-deps "$RUNNER_TEMP"/wheelhouse/*.whl
           "$RUNNER_TEMP/wheel-check/bin/faultweft" --help
           "$RUNNER_TEMP/wheel-check/bin/python" -c "from importlib.metadata import metadata; m = metadata('faultweft'); assert m['License-Expression'] == 'Apache-2.0'; assert 'LICENSE' in m.get_all('License-File', [])"
+
+  cli-platforms:
+    name: CLI on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      PYTHONPATH: src
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Run CLI tests
+        run: python -m unittest discover -s tests -p "test_cli*.py"
+
+      - name: Run replay comparison CLI tests
+        run: python -m unittest discover -s tests -p "test_comparison.py"
+
+      - name: Smoke test JSON inspect, report, and replay comparison
+        run: |
+          python -m faultweft inspect examples/sample_trace.jsonl --format json
+          python -m faultweft report examples/error_trace.jsonl --format json
+          python -m faultweft compare examples/sample_trace.jsonl examples/sample_trace.jsonl --format json
