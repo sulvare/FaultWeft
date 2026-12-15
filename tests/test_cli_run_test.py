@@ -77,11 +77,11 @@ class RunTestCliTests(TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Regression test: passed", stdout)
         self.assertIn("access to local files and the network", stderr)
-        self.assertIn(f"Test file: {self.test_file}", stderr)
-        self.assertIn(f"Trusted root: {self.root}", stderr)
+        self.assertIn(f"Test file: {self.test_file.resolve()}", stderr)
+        self.assertIn(f"Trusted root: {self.root.resolve()}", stderr)
         run_test.assert_called_once_with(
-            self.test_file,
-            trusted_root=self.root,
+            self.test_file.resolve(),
+            trusted_root=self.root.resolve(),
             approved=True,
             timeout_seconds=15,
         )

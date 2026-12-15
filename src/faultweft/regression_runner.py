@@ -246,13 +246,7 @@ def run_trusted_test(
             stderr="Test runner status could not be collected.",
         )
     return TrustedTestResult(
-        status=(
-            "timed_out"
-            if timed_out
-            else "passed"
-            if return_code == 0
-            else "failed"
-        ),
+        status=("timed_out" if timed_out else "passed" if return_code == 0 else "failed"),
         exit_code=None if timed_out else return_code,
         duration_seconds=round(time.monotonic() - started, 3),
         stdout=_clean_output(stdout_text, truncated=stdout_truncated),
