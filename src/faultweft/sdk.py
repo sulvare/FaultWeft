@@ -298,14 +298,13 @@ class TraceSession:
         exc_type: type[BaseException] | None,
         exc: BaseException | None,
         traceback: TracebackType | None,
-    ) -> bool:
+    ) -> None:
         if self._finished or self._failed:
-            return False
+            return
         if exc_type is None:
             self.finish()
         else:
             self.finish({"status": "failed"})
-        return False
 
     def _ensure_usable(self) -> None:
         if self._failed:

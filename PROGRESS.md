@@ -4,7 +4,7 @@
 
 ## 2026-12-15 — SDK и запись JSONL P9
 
-**Локальная реализация проверена; устранена ошибка lint из первого GitHub CI run #71**
+**Локальная реализация проверена; GitHub CI нашёл и мы исправляем ошибки lint/type**
 
 - Добавлен `TraceSession`: начало запуска, запись типизированных событий, snapshot, завершение и context manager; при исключении он сохраняет `run_finished` со статусом `failed`, не включая текст исключения.
 - Сеанс записывает по одной очищенной JSONL-строке во временный `.partial`; готовый файл одного запуска публикуется без перезаписи после `finish()`. Добавлены поля correlation/source/parent/duration/status и проверки связей.
@@ -15,11 +15,11 @@
 - Доступные unittest: **325 passed, 6 skipped**. `test_langchain_adapter.py` не запускался, так как в среде нет `pytest`; пакеты не устанавливались.
 - `python examples/sdk_jsonl_session.py <временный путь>` создал валидный файл из **4 строк**.
 - `python -m compileall -q src tests examples` и `git diff --check` прошли.
-- В run #71 Windows CLI smoke tests прошли; lint на Linux Python 3.11/3.12 остановил остальные jobs из-за ставшего неиспользуемым импорта в JSONL-модуле. Импорт удалён, повторный CI ожидается.
+- Run #71: Windows CLI smoke tests прошли; Linux lint нашёл неиспользуемый импорт. После его удаления run #74 подтвердил Ruff и форматирование на Linux Python 3.11/3.12 и Windows CLI, но mypy выявил тип `__exit__`, который всегда возвращает `None`; аннотация исправлена, нужен следующий run.
 
 **Осталось**
 
-- Получить полный повторный GitHub Actions результат для Linux, Windows и macOS, включая Ruff, форматирование, mypy и pytest.
+- Получить полный GitHub Actions результат для Linux, Windows и macOS после исправления mypy, включая тесты и сборку wheel.
 - Локально pytest, Ruff и mypy отсутствуют; внешние зависимости не устанавливались.
 
 ## 2026-12-15 — Регрессионный цикл P8
