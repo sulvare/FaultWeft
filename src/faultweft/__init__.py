@@ -29,6 +29,7 @@ from faultweft.regression_files import (
     RegressionTestWriteError,
     write_regression_test_preview,
 )
+from faultweft.regression_runner import TrustedTestResult, run_trusted_test
 from faultweft.analysis import (
     EventEvidence,
     Finding,
@@ -113,7 +114,9 @@ __all__ = [
     "RegressionTestPreview",
     "RegressionPreviewError",
     "RegressionTestWriteError",
+    "TrustedTestResult",
     "preview_regression_test",
+    "run_trusted_test",
     "write_regression_test_preview",
     "RedactionError",
     "RedactionPolicy",

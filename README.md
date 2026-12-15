@@ -27,7 +27,7 @@ FaultWeft is being built around a small feedback loop:
 
 ## Current scope
 
-The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names in event payloads and trace metadata and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `"1.0"` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, compares replay behavior between two traces, and previews pytest skeletons for supported structural invariants.
+The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names in event payloads and trace metadata and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `"1.0"` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, compares replay behavior between two traces, previews pytest skeletons for supported structural invariants, and can run one explicitly approved trusted local test.
 
 ```python
 from faultweft import EventKind, TraceRecorder, write_trace_file
@@ -71,6 +71,19 @@ python3 -m venv .venv
 ```
 
 The second example should include `Finding rule: declared-tool-sequence` and end with `Replay complete: 0 calls remaining`. The test name in the printed template may vary. Examples use synthetic data and do not save or execute the generated test. For development setup, see [Development](#development).
+
+## Regression test cycle
+
+After reviewing generated test code, FaultWeft can run one `.py` file under an explicitly selected trusted directory. Before asking, the command validates and displays the canonical test path and trust root; it then requires an interactive confirmation (`run`). It uses pytest with a 1–300 second timeout and returns status, exit code, duration, and bounded, best-effort-redacted output. It does not run a shell command, forward arbitrary pytest arguments, or pass the parent process's full environment. **This is not a sandbox:** the test can still read local files and use the network. Run only tests you trust.
+
+The synthetic example shows the intended result. Run each command from the project root and type `run` at the prompt. The first test is expected to fail because it contains the regression; the corrected trace passes:
+
+```text
+faultweft run-test examples/regression_cycle/before_fix/test_regression.py --trusted-root examples/regression_cycle/before_fix
+faultweft run-test examples/regression_cycle/after_fix/test_regression.py --trusted-root examples/regression_cycle/after_fix
+```
+
+Both examples use synthetic traces and require pytest to be installed. `preview-test --write` also restricts the new test file to `--test-root` (default `tests`); it never overwrites an existing file.
 
 Each event payload is limited to 1 MiB of compact UTF-8 JSON and 64 nested object/array levels. A trace is limited to 10,000 events and 10 MiB total compact JSON across event payloads and trace metadata. If you stop recording without calling `finish()`, the trace remains partial and has no `run_finished` event. A snapshot is in memory only; it does not save a file. The recorder and core operate locally and do not make network requests.
 

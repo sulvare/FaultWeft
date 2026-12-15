@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from faultweft.ingest._atomic_writer import AtomicWriteError, write_new_file
@@ -18,6 +19,7 @@ def write_regression_test_preview(
     preview: RegressionTestPreview,
     path: str | Path,
     *,
+    allowed_root: str | Path | None = None,
     max_bytes: int = DEFAULT_MAX_TEST_BYTES,
 ) -> int:
     """Write preview source to a new `.py` file without overwriting anything.
@@ -32,13 +34,11 @@ def write_regression_test_preview(
     if type(max_bytes) is not int or max_bytes <= 0:
         raise ValueError("max_bytes must be a positive integer")
 
-    try:
-        destination = Path(path).expanduser()
-    except (OSError, TypeError, ValueError):
-        raise RegressionTestWriteError("cannot write test preview") from None
-
-    if destination.suffix.lower() != ".py":
-        raise RegressionTestWriteError("test preview extension must be .py")
+    destination = _resolve_allowed_test_path(
+        path,
+        allowed_root=allowed_root if allowed_root is not None else Path.cwd() / "tests",
+        must_exist=False,
+    )
 
     try:
         content = preview.source.encode("utf-8")
@@ -67,3 +67,42 @@ def write_regression_test_preview(
         if exc.already_exists:
             raise RegressionTestWriteError("test preview file already exists") from None
         raise RegressionTestWriteError("cannot write test preview") from None
+
+
+def _resolve_allowed_test_path(
+    path: str | Path,
+    *,
+    allowed_root: str | Path,
+    must_exist: bool,
+) -> Path:
+    """Resolve a Python test path and enforce a canonical directory boundary."""
+    try:
+        raw_path = os.fspath(path)
+        if not isinstance(raw_path, str) or "\x00" in raw_path:
+            raise ValueError("invalid path")
+        candidate = Path(raw_path).expanduser()
+        if ".." in candidate.parts:
+            raise ValueError("parent traversal")
+        root = Path(allowed_root).expanduser().resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError("allowed root is not a directory")
+        unresolved = candidate if candidate.is_absolute() else Path.cwd() / candidate
+        if must_exist:
+            resolved = unresolved.resolve(strict=True)
+        else:
+            parent = unresolved.parent.resolve(strict=True)
+            resolved = parent / unresolved.name
+        resolved.relative_to(root)
+        if resolved == root:
+            raise ValueError("path points to the allowed root")
+        if resolved.suffix.lower() != ".py":
+            raise RegressionTestWriteError("test preview extension must be .py")
+        if must_exist and not resolved.is_file():
+            raise ValueError("test target is not a regular file")
+        return resolved
+    except RegressionTestWriteError:
+        raise
+    except (OSError, TypeError, ValueError):
+        raise RegressionTestWriteError(
+            "test path must be inside the allowed project test directory"
+        ) from None

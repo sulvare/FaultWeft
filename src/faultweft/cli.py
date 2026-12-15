@@ -36,10 +36,16 @@ from faultweft.regression_files import (
     RegressionTestWriteError,
     write_regression_test_preview,
 )
+from faultweft.regression_runner import (
+    TrustedTestPathError,
+    resolve_trusted_test_target,
+    run_trusted_test,
+)
 from faultweft.serialization import SCHEMA_VERSION, TraceFormatError
 
 EXIT_SUCCESS = 0
 EXIT_VALIDATION_ERROR = 2
+EXIT_TEST_FAILED = 1
 EXIT_FILE_ERROR = 3
 EXIT_UNSUPPORTED_SCHEMA = 4
 EXIT_USAGE_ERROR = 64
@@ -595,6 +601,11 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="PATH.py",
         help="prompt before saving the preview to a new .py file",
     )
+    preview.add_argument(
+        "--test-root",
+        default="tests",
+        help="allowed directory for --write (default: tests)",
+    )
     preview_options = preview.add_mutually_exclusive_group(required=True)
     preview_options.add_argument(
         "--known-tools",
@@ -648,6 +659,30 @@ def _build_parser() -> argparse.ArgumentParser:
         help="check a numeric argument range; leave MIN or MAX empty for an open bound",
     )
 
+    run_test = commands.add_parser(
+        "run-test",
+        help="run one explicitly approved trusted local pytest file",
+    )
+    run_test.add_argument("test_file", help="one .py test file inside --trusted-root")
+    run_test.add_argument(
+        "--trusted-root",
+        required=True,
+        help="directory containing test code you trust",
+    )
+    run_test.add_argument(
+        "--timeout",
+        type=int,
+        default=30,
+        help="maximum run time in seconds (1-300; default: 30)",
+    )
+    run_test.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        dest="output_format",
+        help="choose human-readable text or machine-readable JSON",
+    )
+
     sanitize = commands.add_parser(
         "sanitize",
         help="write a redacted copy of a trace to a new file",
@@ -687,6 +722,101 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         print(_bounded_comparison(comparison, args.output_format), end="")
         return EXIT_SUCCESS
+
+    if args.command == "run-test":
+        if not 1 <= args.timeout <= 300:
+            return _emit_argument_error("--timeout must be between 1 and 300", args.output_format)
+        try:
+            target = resolve_trusted_test_target(
+                args.test_file,
+                trusted_root=args.trusted_root,
+            )
+        except TrustedTestPathError:
+            return _emit_error(
+                "test file must be inside the selected trusted root",
+                output_format=args.output_format,
+                code="TEST.PATH_INVALID",
+                exit_code=EXIT_FILE_ERROR,
+            )
+        if not sys.stdin.isatty():
+            return _emit_error(
+                "running tests requires an interactive terminal",
+                output_format=args.output_format,
+                code="TEST.APPROVAL_REQUIRED",
+                exit_code=EXIT_USAGE_ERROR,
+            )
+        print(
+            "WARNING: this runs trusted local Python code with access to local files "
+            "and the network; "
+            "it is not a sandbox. The child process receives a reduced environment.",
+            file=sys.stderr,
+        )
+        print(f"Trusted root: {target.root}", file=sys.stderr)
+        print(f"Test file: {target.path}", file=sys.stderr)
+        try:
+            print("Type 'run' to execute this exact test: ", file=sys.stderr, end="", flush=True)
+            confirmation = input()
+        except EOFError:
+            confirmation = ""
+        if confirmation.strip().casefold() != "run":
+            if args.output_format == "json":
+                print(_json_text({"status": "not_run", "exit_code": None}), end="")
+            else:
+                print("Test not run.")
+            return EXIT_SUCCESS
+
+        result = run_trusted_test(
+            target.path,
+            trusted_root=target.root,
+            approved=True,
+            timeout_seconds=args.timeout,
+        )
+        if args.output_format == "json":
+            print(
+                _json_text(
+                    {
+                        "status": result.status,
+                        "exit_code": result.exit_code,
+                        "duration_seconds": result.duration_seconds,
+                        "stdout": result.stdout,
+                        "stderr": result.stderr,
+                    }
+                ),
+                end="",
+            )
+        else:
+            print(f"Regression test: {result.status}")
+            if result.exit_code is not None:
+                print(f"Exit code: {result.exit_code}")
+            print(f"Duration: {result.duration_seconds:.3f}s")
+            if result.stdout:
+                print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
+            if result.stderr:
+                print(
+                    result.stderr,
+                    file=sys.stderr,
+                    end="" if result.stderr.endswith("\n") else "\n",
+                )
+
+        if result.status == "passed":
+            return EXIT_SUCCESS
+        if result.status in {"failed", "timed_out"}:
+            return EXIT_TEST_FAILED
+        codes = {
+            "runner_unavailable": "TEST.RUNNER_UNAVAILABLE",
+            "runner_error": "TEST.RUNNER_ERROR",
+            "approval_required": "TEST.APPROVAL_REQUIRED",
+            "invalid_path": "TEST.PATH_INVALID",
+            "invalid_timeout": "TEST.TIMEOUT_INVALID",
+        }
+        if result.status in {"runner_unavailable", "runner_error", "invalid_path"}:
+            return EXIT_FILE_ERROR
+        return _emit_error(
+            "Test could not be run",
+            output_format=args.output_format,
+            code=codes.get(result.status, "TEST.RUNNER_ERROR"),
+            exit_code=EXIT_FILE_ERROR,
+        )
 
     try:
         trace = read_trace_file(args.trace_file)
@@ -925,7 +1055,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Test template not saved.")
             return EXIT_SUCCESS
         try:
-            byte_count = write_regression_test_preview(preview, args.write)
+            byte_count = write_regression_test_preview(
+                preview,
+                args.write,
+                allowed_root=args.test_root,
+            )
         except RegressionTestWriteError:
             return _emit_error(
                 "Cannot write preview file",
