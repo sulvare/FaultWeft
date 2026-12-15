@@ -2,6 +2,26 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
+## 2026-12-15 — SDK и запись JSONL P9
+
+**P9 проверен локально; Linux и Windows CI прошли, macOS job ожидает runner**
+
+- Добавлен `TraceSession`: начало запуска, запись типизированных событий, snapshot, завершение и context manager; при исключении он сохраняет `run_finished` со статусом `failed`, не включая текст исключения.
+- Сеанс записывает по одной очищенной JSONL-строке во временный `.partial`; готовый файл одного запуска публикуется без перезаписи после `finish()`. Добавлены поля correlation/source/parent/duration/status и проверки связей.
+- Обновлены архитектура, формат, правила безопасности, инструкция разработки и синтетический пример SDK.
+
+**Проверено локально на Windows**
+
+- Доступные unittest: **325 passed, 6 skipped**. `test_langchain_adapter.py` не запускался, так как в среде нет `pytest`; пакеты не устанавливались.
+- `python examples/sdk_jsonl_session.py <временный путь>` создал валидный файл из **4 строк**.
+- `python -m compileall -q src tests examples` и `git diff --check` прошли.
+- Run #71 выявил неиспользуемый импорт, а run #74 — несовпадение типа `TraceSession.__exit__`; обе причины исправлены. Run #75 прошёл Ruff, форматирование, mypy, pytest, сборку и smoke test на Linux Python 3.11/3.12; Windows CLI smoke tests прошли. macOS CLI job ещё ожидает runner.
+
+**Осталось**
+
+- Дождаться macOS CLI job в run #75; локально pytest, Ruff и mypy отсутствуют, пакеты не устанавливались.
+- Локально pytest, Ruff и mypy отсутствуют; внешние зависимости не устанавливались.
+
 ## 2026-12-15 — Регрессионный цикл P8
 
 **Опубликовано в draft PR #8; основные CI-проверки прошли, macOS CLI ожидает runner**

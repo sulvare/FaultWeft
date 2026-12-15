@@ -17,7 +17,6 @@ from faultweft.ingest._file_reader import (
 from faultweft.models import AgentEvent, Trace
 from faultweft.redaction import (
     _redact_payload,
-    _redacted_event_identifiers,
     _resolve_policy,
 )
 from faultweft.serialization import (
@@ -95,38 +94,59 @@ def iter_trace_jsonl_lines(
     if not isinstance(trace, Trace):
         raise TraceFormatError("trace must be a Trace instance")
 
-    selected_policy = _resolve_policy(policy)
-    event_ids, correlation_ids = _redacted_event_identifiers(
-        trace,
-        replacement=selected_policy.replacement,
-    )
-    safe_run_id = f"{selected_policy.replacement}:run"
-    safe_trace_id = f"{selected_policy.replacement}:trace"
+    encoder = _TraceJsonlEncoder(trace, policy=policy)
     for index, event in enumerate(trace.events):
+        yield encoder.encode_event(event, index=index)
+
+
+class _TraceJsonlEncoder:
+    """Encode successive events from one trace with stable redacted IDs."""
+
+    __slots__ = ("_trace", "_policy", "_event_ids", "_correlation_ids")
+
+    def __init__(self, trace: Trace, *, policy: RedactionPolicy | None = None) -> None:
+        self._trace = trace
+        self._policy = _resolve_policy(policy)
+        self._event_ids: dict[str, str] = {}
+        self._correlation_ids: dict[str, str] = {}
+
+    def encode_event(self, event: AgentEvent, *, index: int) -> str:
+        replacement = self._policy.replacement
+        safe_event_id = f"{replacement}:event:{event.step_index}"
+        self._event_ids[event.event_id] = safe_event_id
         record: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
-            "run_id": safe_run_id,
-            "trace_id": safe_trace_id,
-            "event_id": event_ids[event.event_id],
+            "run_id": f"{replacement}:run",
+            "trace_id": f"{replacement}:trace",
+            "event_id": safe_event_id,
             "step_index": event.step_index,
             "kind": event.kind.value,
             "timestamp": event.timestamp.isoformat(),
-            "payload": _redact_payload(event.payload, policy=selected_policy),
+            "payload": _redact_payload(event.payload, policy=self._policy),
         }
         if index == 0:
-            record["created_at"] = trace.created_at.isoformat()
-            record["metadata"] = _redact_payload(trace.metadata, policy=selected_policy)
+            record["created_at"] = self._trace.created_at.isoformat()
+            record["metadata"] = _redact_payload(self._trace.metadata, policy=self._policy)
         if event.correlation_id is not None:
-            record["correlation_id"] = correlation_ids[event.correlation_id]
+            if event.correlation_id not in self._correlation_ids:
+                self._correlation_ids[event.correlation_id] = (
+                    f"{replacement}:correlation:{len(self._correlation_ids) + 1}"
+                )
+            record["correlation_id"] = self._correlation_ids[event.correlation_id]
         if event.source is not None:
             record["source"] = event.source
         if event.parent_event_id is not None:
-            record["parent_event_id"] = event_ids[event.parent_event_id]
+            try:
+                record["parent_event_id"] = self._event_ids[event.parent_event_id]
+            except KeyError as exc:
+                raise TraceFormatError(
+                    "JSONL parent_event_id must reference an earlier event"
+                ) from exc
         if event.duration_ms is not None:
             record["duration_ms"] = event.duration_ms
         if event.status is not None:
             record["status"] = event.status
-        yield _encode_line(record) + "\n"
+        return _encode_line(record) + "\n"
 
 
 def trace_to_jsonl(
