@@ -39,7 +39,7 @@ Copy this section for each component actually used.
 
 ## Current status
 
-No third-party source code has been copied into FaultWeft. `pytest` is declared only in the optional `dev` extra (`pytest>=8.0`); `langchain-core` is declared only in the optional `langchain` extra. Neither is a base runtime dependency. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
+No third-party source code has been copied into FaultWeft. `pytest` is declared only in the optional `dev` extra (`pytest>=8.0`); `langchain` and `langchain-core` are declared only in the optional `langchain` extra. None is a base runtime dependency. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
 
 ### pytest — optional development/test dependency
 
@@ -61,22 +61,22 @@ No third-party source code has been copied into FaultWeft. `pytest` is declared 
 - Reviewer and review date: Initial repository shortlist recorded in `docs/OPEN_SOURCE_AUDIT.md` on 2026-12-13; no release-specific review recorded.
 - Removal/replacement plan: Remove it from the `dev` extra if pytest is no longer used, or pin and re-review a selected release.
 
-### langchain-core — optional framework adapter dependency
+### LangChain — optional framework adapter dependency
 
 - Upstream repository: https://github.com/langchain-ai/langchain
 - Upstream documentation: https://reference.langchain.com/python/
-- Exact commit SHA / release: API and license checked against `langchain-core==1.9.4`, released 2026-12-10; `pyproject.toml` declares `langchain-core>=1.9.4,<2.0` in the optional `langchain` extra.
+- Exact commit SHA / release: the `create_agent` API and package metadata were checked against `langchain==1.7.0` and `langchain-core==1.9.5` on 2026-12-15. The optional `langchain` extra currently allows `langchain>=1.7.0,<2.0.0` and `langchain-core>=1.9.4,<2.0.0`.
 - Files or modules incorporated: None; the package is imported as an optional dependency. No LangChain source code was copied.
-- License: MIT, according to the selected PyPI release and its package license file.
-- License file URL: https://github.com/langchain-ai/langchain/blob/master/libs/core/LICENSE
+- License: MIT for both packages, according to their selected PyPI releases and package license files.
+- License file URLs: https://github.com/langchain-ai/langchain/blob/master/LICENSE and https://github.com/langchain-ai/langchain/blob/master/libs/core/LICENSE
 - Copyright holder(s): LangChain, Inc., per the upstream license text.
 - Permission evidence: No individual permission is needed for the separately installed MIT-licensed dependency; FaultWeft does not bundle or redistribute its files.
 - Rights confirmed: The upstream release declares the MIT license. Preserve its notice if the dependency is ever bundled or redistributed.
 - Required notices and attribution: No upstream source notice is embedded in FaultWeft; retain the upstream MIT notice when distributing the dependency itself.
 - Local modifications: None to LangChain. FaultWeft's adapter is original code in `src/faultweft/integrations/langchain.py`.
-- FaultWeft integration point: `LangChainTraceHandler` records registered structured-tool callbacks; `make_replay_tool` returns saved responses during tests.
-- Why this component was selected: Focused framework core exposes structured tools and callbacks without requiring a model provider package.
-- Tests added around the integration: Capture/replay success, failed calls without exception text, non-JSON output handling, artifact-format rejection, fail-open callback behavior, and a local synthetic example.
-- Security/dependency review: Only `StructuredTool` callback data is recorded. Raw callback arguments and JSON results remain in memory without redaction; replay strictly matches the raw recorded call and returns a redacted copy of its result without executing Pydantic validators or the source function. Known sensitive field names are redacted at output boundaries; free text and unknown names are not scanned. The adapter makes no network requests; user tool/model code may. Synchronous path reviewed; async behavior was not specifically verified.
-- Reviewer and review date: Local API and package review completed 2026-12-14.
+- FaultWeft integration point: `LangChainTraceHandler` records lifecycle callbacks and automatically discovers structured JSON tool callbacks unless an explicit tool allowlist is supplied; `make_replay_tool` returns saved responses during tests.
+- Why this component was selected: The supported `create_agent` API provides a real agent loop over LangChain Core tools without requiring a model-provider package for deterministic tests.
+- Tests added around the integration: Capture/replay success, failure and non-JSON handling, artifact-format rejection, callback failure behavior, and an offline `create_agent.stream` flow through finding, regression preview, replay, and comparison.
+- Security/dependency review: Tool arguments and JSON results remain in memory without automatic redaction. The callback omits prompts, model messages, chain inputs/outputs and exception text; replay uses the saved result without executing Pydantic validators or the source function. The adapter makes no network requests; user tool/model code may. Synchronous streaming callbacks are covered; async behavior was not specifically verified. No live provider or secrets are used in ordinary tests.
+- Reviewer and review date: Version, API, and MIT license checked against the selected releases on 2026-12-15.
 - Removal/replacement plan: Remove the optional dependency, adapter module, example, tests, and documentation if the integration is no longer maintained or needed.

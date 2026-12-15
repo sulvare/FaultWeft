@@ -126,18 +126,20 @@ python -m faultweft compare baseline.json candidate.json --format json
 
 The command reports `unchanged`, `changed`, or `incomplete`. It compares argument and result values exactly in memory, but the report contains only change categories and step indexes; it never includes payload values, IDs, or argument paths. Volatile IDs, timestamps, durations, source labels, metadata, and standalone agent messages are ignored. A missing finish event or an invalid/ambiguous tool-result link makes the comparison incomplete, so incomplete traces are never labeled unchanged. This is structural comparison, not semantic evaluation of model text.
 
-## Optional LangChain Core adapter
+## Optional LangChain agent adapter
 
-FaultWeft includes a small adapter for LangChain Core `StructuredTool` calls. The optional `langchain-core` dependency was checked at version 1.9.4 (MIT); it is not installed by the base package. Install the adapter and run its synthetic example with:
+FaultWeft includes an optional adapter for LangChain agent runs and structured tool calls. The `langchain` extra includes the MIT-licensed `langchain` and `langchain-core` packages; neither is installed by the base package. Install the adapter and run its synthetic tool example with:
 
 ```bash
 python -m pip install -e ".[langchain]"
 python examples/langchain_integration.py
 ```
 
-The example records a local tool call and replays its saved response without calling the original function a second time. It uses no model, API key, or network service. In your own code, pass registered `StructuredTool` objects to `LangChainTraceHandler`, then wrap each source tool with `make_replay_tool` for a test. Check `handler.capture_warnings` after a run; those warnings indicate missing or incomplete capture.
+The example records a local tool call and replays its saved response without calling the original function a second time. It uses no model, API key, or network service. For agent runs, attach `LangChainTraceHandler(recorder)` as a callback; it discovers supported structured tool calls as they arrive. Passing a list of `StructuredTool` objects restricts capture to those tools. Check `handler.capture_warnings` after a run; those warnings indicate missing or incomplete capture.
 
-The adapter captures only registered structured tool calls with an argument schema. It records the raw JSON-compatible arguments supplied to the callback, successful results, error class names without error text, and only successful `ToolMessage.content` (not artifacts). These are pre-validation inputs, so defaults or values added during schema validation may be absent. Non-JSON results receive a not-replayable marker. It does not capture prompts, model messages, chain state, metadata, tags, or unregistered tools. Replay advertises the same public JSON argument schema and only returns a saved response for an exact recorded input; it does not call the original tool or run Pydantic validators. If LangChain converts a handled tool exception into plain text without an error-status `ToolMessage`, the adapter cannot distinguish that text from a normal result. The adapter itself makes no network requests, but your LangChain model and tool functions may.
+The callback captures structured JSON-compatible tool inputs and results, but not prompts, model messages, chain inputs/outputs, metadata, or tags. Root lifecycle events include only safe markers; exception text is omitted. Inputs are recorded before LangChain validation, so defaults or validated values may be absent. Non-JSON results receive a not-replayable marker. Replay advertises the same public JSON argument schema and returns a saved response only for an exact recorded input; it does not call the original tool or run Pydantic validators. If LangChain converts a handled tool exception into plain text without an error-status `ToolMessage`, the adapter cannot distinguish that text from a normal result. The adapter itself makes no network requests, but your LangChain model and tool functions may.
+
+CI exercises a real `create_agent` tool loop using a deterministic local model stub. No provider, API key, or live smoke test is used.
 
 The adapter keeps callback arguments and results in memory without redaction. Public serialization and replay output are redacted, but unknown field names and secrets embedded in free text can remain. Use synthetic or sanitized input and avoid logging or printing raw in-memory traces.
 

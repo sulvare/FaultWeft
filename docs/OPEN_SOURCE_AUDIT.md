@@ -214,3 +214,10 @@ These repositories are added because their problem areas overlap with FaultWeft 
 - [nderman/agent-harness](https://github.com/nderman/agent-harness) — cassette replay, trajectory checks, guardrails, and baseline regression tests; 3 stars; no top-level `LICENSE` and GitHub license metadata is empty as checked on 2026-12-13. **RESEARCH ONLY; no copying, adaptation, or dependency use without written permission or a license.**
 
 A missing license does not grant permission to copy, adapt, redistribute, or depend on the code. Read and compare for research only; request written permission or wait for an explicit license before considering reuse. Do not put these projects in the third-party component ledger unless reuse is later authorized and reviewed.
+
+## 10. Stage 10 update — second framework candidate review (2026-12-15)
+
+- First adapter evidence: LangChain `create_agent` now has an offline integration test covering automatic tool capture, a deterministic finding, a generated regression test, replay, and comparison. See `tests/test_langchain_agent_integration.py` and `docs/THIRD_PARTY_COMPONENTS.md`.
+- Candidate: [CrewAI](https://github.com/crewAIInc/crewAI), stable `crewai==1.15.52` checked on [PyPI](https://pypi.org/project/crewai/) on 2026-12-15; the upstream [license](https://github.com/crewAIInc/crewAI/blob/main/LICENSE) is MIT. The development pre-release was not selected.
+- Fit: the versioned [event-listener API](https://docs.crewai.com/v1.15.52/en/concepts/event-listener) describes lifecycle events for agents, tasks, tools, and LLM calls, including streaming events. CrewAI is a separate framework rather than a LangChain package.
+- Decision: evaluate CrewAI as the next adapter candidate, but do not add it as a dependency yet. Before implementation, verify event ordering and correlation in concurrent runs, listener cleanup, privacy-safe payload normalization, and a deterministic end-to-end replay scenario against the selected release.
