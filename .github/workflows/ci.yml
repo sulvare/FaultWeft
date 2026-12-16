@@ -179,6 +179,21 @@ jobs:
           pytest_status=$?
           set -e
           if [[ "$pytest_status" -ne 0 ]]; then
+            python - "$RUNNER_TEMP/sandbox-attack-pytest.log" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re
+          import sys
+          from pathlib import Path
+
+          lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()
+          safe_lines = [
+              line.strip()
+              for line in lines
+              if re.match(r"^(?:FAILED|ERROR) tests/[A-Za-z0-9_./:-]+(?:\s|$)", line.strip())
+              or re.match(r"^=+\s+\d+\s+(?:failed|passed|skipped|error)", line.strip())
+          ]
+          print("### Safe pytest failure summary")
+          print("\n".join(safe_lines[-25:]) if safe_lines else "No pytest summary line was captured.")
+          PY
             preflight_summary="$(python sandbox/preflight.py)"
             printf '%s\n' "$preflight_summary" | tee -a "$GITHUB_STEP_SUMMARY"
             printf '::notice title=Safe sandbox preflight::%s\n' "$preflight_summary"
