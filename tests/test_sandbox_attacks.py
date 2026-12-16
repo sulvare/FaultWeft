@@ -28,6 +28,8 @@ SAFE_RUNNER_ERROR_CATEGORIES = {
     "runtime_mount_relabel_failed",
     "runtime_mount_source_missing",
     "runtime_mount_setup_failed",
+    "runtime_mount_tmpfs_setup_failed",
+    "runtime_mount_bind_setup_failed",
     "runtime_mount_tmpfs_dev_shm_failed",
     "runtime_mount_tmpfs_run_failed",
     "runtime_mount_tmpfs_tmp_failed",

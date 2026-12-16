@@ -43,6 +43,8 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             "Error: mounting tmpfs at /run: failed": "runtime_mount_tmpfs_run_failed",
             "Error: mounting /work: failed": "runtime_mount_stage_failed",
             "Error: mounting /etc/resolv.conf: failed": "runtime_mount_resolver_failed",
+            "Error: mounting tmpfs: failed": "runtime_mount_tmpfs_setup_failed",
+            "Error: bind mount setup failed": "runtime_mount_bind_setup_failed",
             "Error: opaque private detail": "runtime_error_unclassified",
         }
         for runtime_output, expected in cases.items():

@@ -687,6 +687,10 @@ def _classify_runtime_error(stderr_text: str) -> str:
                     boundary = rf"(?<![\\w/]){re.escape(target)}(?=[\\s:'\"`,]|$)"
                     if re.search(boundary, normalized):
                         return target_category
+                if "tmpfs" in normalized:
+                    return "runtime_mount_tmpfs_setup_failed"
+                if "bind mount" in normalized or "volume" in normalized:
+                    return "runtime_mount_bind_setup_failed"
             return category
     return "runtime_error_unclassified"
 
