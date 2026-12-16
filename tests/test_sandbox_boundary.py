@@ -37,6 +37,12 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             "Error: mounting /work: operation not permitted": "runtime_mount_permission_denied",
             "Error: mounting source: no such file or directory": "runtime_mount_source_missing",
             "Error: invalid mount argument": "runtime_mount_option_rejected",
+            "Error: mounting tmpfs at /dev/shm: failed": "runtime_mount_tmpfs_dev_shm_failed",
+            "Error: mounting tmpfs at /var/tmp: failed": "runtime_mount_tmpfs_var_tmp_failed",
+            "Error: mounting tmpfs at /tmp: failed": "runtime_mount_tmpfs_tmp_failed",
+            "Error: mounting tmpfs at /run: failed": "runtime_mount_tmpfs_run_failed",
+            "Error: mounting /work: failed": "runtime_mount_stage_failed",
+            "Error: mounting /etc/resolv.conf: failed": "runtime_mount_resolver_failed",
             "Error: opaque private detail": "runtime_error_unclassified",
         }
         for runtime_output, expected in cases.items():

@@ -83,6 +83,14 @@ _RUNTIME_ERROR_MARKERS = (
         ("permission denied", "operation not permitted", "access denied"),
     ),
 )
+_RUNTIME_MOUNT_TARGETS = (
+    ("runtime_mount_tmpfs_dev_shm_failed", "/dev/shm"),
+    ("runtime_mount_tmpfs_var_tmp_failed", "/var/tmp"),
+    ("runtime_mount_tmpfs_tmp_failed", "/tmp"),
+    ("runtime_mount_tmpfs_run_failed", "/run"),
+    ("runtime_mount_resolver_failed", "/etc/resolv.conf"),
+    ("runtime_mount_stage_failed", "/work"),
+)
 # Keep the public API closed until the real Linux attack job is green.
 SANDBOX_BACKEND_VERIFIED = False
 _LOCKED_CONTAINERS_CONFIG = """\
@@ -674,6 +682,11 @@ def _classify_runtime_error(stderr_text: str) -> str:
     normalized = stderr_text.casefold()
     for category, markers in _RUNTIME_ERROR_MARKERS:
         if any(marker in normalized for marker in markers):
+            if category == "runtime_mount_setup_failed":
+                for target_category, target in _RUNTIME_MOUNT_TARGETS:
+                    boundary = rf"(?<![\\w/]){re.escape(target)}(?=[\\s:'\"`,]|$)"
+                    if re.search(boundary, normalized):
+                        return target_category
             return category
     return "runtime_error_unclassified"
 
