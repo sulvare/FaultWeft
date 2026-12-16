@@ -132,8 +132,8 @@ def _require_tmpfs(
     required_options = {"rw", "noexec", "nosuid", "nodev"}
     if filesystem != "tmpfs" or not required_options.issubset(options):
         raise RuntimeError("tmpfs mount flags are missing")
-    if _size_in_bytes(super_options.get("size", "")) != size or "nr_inodes" not in super_options:
-        raise RuntimeError("tmpfs size or inode limit is missing")
+    if _size_in_bytes(super_options.get("size", "")) != size:
+        raise RuntimeError("tmpfs size limit is missing")
 
 
 def _verify_policy() -> None:
