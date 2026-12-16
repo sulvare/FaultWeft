@@ -113,12 +113,21 @@ jobs:
       - name: Build the pinned sandbox image and pass its digest to attack tests
         run: |
           podman build --pull=always --file sandbox/Containerfile --tag localhost/faultweft-sandbox:ci .
-          image_id="$(podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:ci)"
-          profile="$(podman image inspect --format '{{index .Config.Labels "org.faultweft.sandbox.profile"}}' localhost/faultweft-sandbox:ci)"
-          if [[ ! "$image_id" =~ ^sha256:[0-9a-f]{64}$ || "$profile" != "linux-rootless-v1" ]]; then
-            echo "Built sandbox image did not have the expected digest and profile label." >&2
+          raw_image_id="$(podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:ci)"
+          if [[ "$raw_image_id" =~ ^[0-9a-f]{64}$ ]]; then
+            image_id="sha256:$raw_image_id"
+          elif [[ "$raw_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            image_id="$raw_image_id"
+          else
+            echo "Podman returned an invalid sandbox image ID." >&2
             exit 1
           fi
+          profile="$(podman image inspect --format '{{index .Config.Labels "org.faultweft.sandbox.profile"}}' localhost/faultweft-sandbox:ci)"
+          if [[ "$profile" != "linux-rootless-v1" ]]; then
+            echo "Built sandbox image did not have the expected profile label (found: $profile)." >&2
+            exit 1
+          fi
+          echo "Sandbox image ID format and profile label verified."
           echo "FAULTWEFT_SANDBOX_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
 
       - name: Install hostile OCI mount hook for the attack test

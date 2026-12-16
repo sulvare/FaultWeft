@@ -240,30 +240,34 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         run_command.assert_called_once()
 
     def test_cgroup_v2_identifiers_are_accepted_and_v1_is_rejected(self) -> None:
+        podman_image_ids = (IMAGE_ID, IMAGE_ID.removeprefix("sha256:"))
         for version in ("2", "v2"):
-            with self.subTest(version=version):
-                info = {
-                    "host": {
-                        "security": {"rootless": True, "seccompEnabled": True},
-                        "cgroupManager": "systemd",
-                        "cgroupVersion": version,
-                        "cgroupControllers": ["cpu", "memory", "pids"],
+            for podman_image_id in podman_image_ids:
+                with self.subTest(version=version, podman_image_id=podman_image_id):
+                    info = {
+                        "host": {
+                            "security": {"rootless": True, "seccompEnabled": True},
+                            "cgroupManager": "systemd",
+                            "cgroupVersion": version,
+                            "cgroupControllers": ["cpu", "memory", "pids"],
+                        }
                     }
-                }
-                with patch(
-                    "faultweft.sandbox.subprocess.run",
-                    side_effect=[
-                        SimpleNamespace(returncode=0, stdout=json.dumps(info)),
-                        SimpleNamespace(
-                            returncode=0,
-                            stdout=f"{IMAGE_ID}|{SANDBOX_PROFILE_VALUE}\n",
-                        ),
-                    ],
-                ) as run_command:
-                    verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
+                    with patch(
+                        "faultweft.sandbox.subprocess.run",
+                        side_effect=[
+                            SimpleNamespace(returncode=0, stdout=json.dumps(info)),
+                            SimpleNamespace(
+                                returncode=0,
+                                stdout=f"{podman_image_id}|{SANDBOX_PROFILE_VALUE}\n",
+                            ),
+                        ],
+                    ) as run_command:
+                        verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
 
-                self.assertTrue(verified)
-                self.assertEqual(run_command.call_count, 2)
+                    self.assertTrue(verified)
+                    self.assertEqual(run_command.call_count, 2)
+                    inspect_command = run_command.call_args_list[1].args[0]
+                    self.assertEqual(inspect_command[-1], IMAGE_ID.removeprefix("sha256:"))
 
         info = {
             "host": {
@@ -371,6 +375,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         command = start.call_args.args[0]
         self.assertIn(f"--env=FAULTWEFT_STAGE_DEVICE={stage_details.st_dev}", command)
         self.assertIn(f"--env=FAULTWEFT_STAGE_INODE={stage_details.st_ino}", command)
+        self.assertEqual(command[-5], IMAGE_ID.removeprefix("sha256:"))
 
 
 if __name__ == "__main__":

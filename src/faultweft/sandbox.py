@@ -41,6 +41,7 @@ MAX_TEST_TIMEOUT_SECONDS = 300
 SANDBOX_PROFILE_LABEL = "org.faultweft.sandbox.profile"
 SANDBOX_PROFILE_VALUE = "linux-rootless-v1"
 _IMAGE_ID = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
+_IMAGE_ID_HEX = re.compile(r"\A(?:sha256:)?([0-9a-f]{64})\Z")
 _TEST_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 _REQUIRED_CONTROLLERS = {"cpu", "memory", "pids"}
 # Keep the public API closed until the real Linux attack job is green.
@@ -238,6 +239,9 @@ def _runtime_environment(config_file: Path, config_home: Path) -> dict[str, str]
 
 def _verify_runtime(runtime: str, environment: dict[str, str], image_id: str) -> bool:
     try:
+        normalized_image_id = _normalize_image_id(image_id)
+        if normalized_image_id is None:
+            return False
         info = subprocess.run(
             [runtime, "info", "--format", "json"],
             capture_output=True,
@@ -269,7 +273,7 @@ def _verify_runtime(runtime: str, environment: dict[str, str], image_id: str) ->
                 "inspect",
                 "--format",
                 f'{{{{.Id}}}}|{{{{index .Config.Labels "{SANDBOX_PROFILE_LABEL}"}}}}',
-                image_id,
+                image_id.removeprefix("sha256:"),
             ],
             capture_output=True,
             text=True,
@@ -279,8 +283,14 @@ def _verify_runtime(runtime: str, environment: dict[str, str], image_id: str) ->
             timeout=10,
             check=False,
         )
-        expected = f"{image_id}|{SANDBOX_PROFILE_VALUE}"
-        return inspected.returncode == 0 and inspected.stdout.strip() == expected
+        if inspected.returncode != 0:
+            return False
+        observed_id, separator, profile = inspected.stdout.strip().partition("|")
+        return (
+            separator == "|"
+            and _normalize_image_id(observed_id) == normalized_image_id
+            and profile == SANDBOX_PROFILE_VALUE
+        )
     except (
         OSError,
         UnicodeError,
@@ -290,6 +300,11 @@ def _verify_runtime(runtime: str, environment: dict[str, str], image_id: str) ->
         TypeError,
     ):
         return False
+
+
+def _normalize_image_id(value: str) -> str | None:
+    match = _IMAGE_ID_HEX.fullmatch(value)
+    return f"sha256:{match.group(1)}" if match else None
 
 
 def _read_selected_test(test_path: str | Path, untrusted_root: str | Path) -> bytes:
@@ -508,7 +523,7 @@ def _execute_container(
         f"--env=FAULTWEFT_STAGE_DEVICE={stage_stat.st_dev}",
         f"--env=FAULTWEFT_STAGE_INODE={stage_stat.st_ino}",
         "--entrypoint=/usr/local/bin/python",
-        image_id,
+        image_id.removeprefix("sha256:"),
         "-I",
         "-S",
         "/opt/faultweft-sandbox/runner.py",
