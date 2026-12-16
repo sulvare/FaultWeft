@@ -47,8 +47,16 @@ class MountpointClassificationTests(unittest.TestCase):
         cases = {
             "/proc/custom": "procfs",
             "/sys/devices/custom": "sysfs_devices",
+            "/sys/block/custom": "sysfs_block",
+            "/sys/bus/custom": "sysfs_bus",
+            "/sys/class/custom": "sysfs_class",
+            "/sys/dev/custom": "sysfs_dev",
             "/sys/fs/custom": "sysfs_fs",
+            "/sys/hypervisor/custom": "sysfs_hypervisor",
             "/sys/kernel/custom": "sysfs_kernel",
+            "/sys/module/custom": "sysfs_module",
+            "/sys/power/custom": "sysfs_power",
+            "/sys/subsystem/custom": "sysfs_subsystem",
             "/sys/firmware/custom": "sysfs_firmware",
             "/sys/custom": "sysfs_other",
             "/dev/custom": "device",
@@ -106,6 +114,9 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ),
             "FaultWeft sandbox policy check failed: unexpected sysfs_fs mounts are present": (
                 "runtime_policy_unexpected_sysfs_fs_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_power mounts are present": (
+                "runtime_policy_unexpected_sysfs_power_mounts"
             ),
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"

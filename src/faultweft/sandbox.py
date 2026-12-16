@@ -110,6 +110,16 @@ _RUNNER_POLICY_ERROR_MARKERS = (
     ("runtime_policy_unexpected_procfs_mounts", ("unexpected procfs mounts are present",)),
     ("runtime_policy_unexpected_sysfs_mounts", ("unexpected sysfs mounts are present",)),
     (
+        "runtime_policy_unexpected_sysfs_block_mounts",
+        ("unexpected sysfs_block mounts are present",),
+    ),
+    ("runtime_policy_unexpected_sysfs_bus_mounts", ("unexpected sysfs_bus mounts are present",)),
+    (
+        "runtime_policy_unexpected_sysfs_class_mounts",
+        ("unexpected sysfs_class mounts are present",),
+    ),
+    ("runtime_policy_unexpected_sysfs_dev_mounts", ("unexpected sysfs_dev mounts are present",)),
+    (
         "runtime_policy_unexpected_sysfs_devices_mounts",
         ("unexpected sysfs_devices mounts are present",),
     ),
@@ -117,6 +127,22 @@ _RUNNER_POLICY_ERROR_MARKERS = (
     (
         "runtime_policy_unexpected_sysfs_kernel_mounts",
         ("unexpected sysfs_kernel mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_hypervisor_mounts",
+        ("unexpected sysfs_hypervisor mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_module_mounts",
+        ("unexpected sysfs_module mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_power_mounts",
+        ("unexpected sysfs_power mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_subsystem_mounts",
+        ("unexpected sysfs_subsystem mounts are present",),
     ),
     (
         "runtime_policy_unexpected_sysfs_firmware_mounts",
