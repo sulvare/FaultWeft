@@ -61,7 +61,6 @@ SAFE_RUNNER_ERROR_CATEGORIES = {
     "runtime_policy_unexpected_runtime_mounts",
     "runtime_policy_unexpected_image_mounts",
     "runtime_policy_unexpected_other_mounts",
-    "runtime_policy_unexpected_mixed_mounts",
     "runtime_policy_rootfs_writable",
     "runtime_policy_stage_writable",
     "runtime_policy_stage_identity_missing",

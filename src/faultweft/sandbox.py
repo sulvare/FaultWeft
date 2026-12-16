@@ -114,10 +114,6 @@ _RUNNER_POLICY_ERROR_MARKERS = (
     ("runtime_policy_unexpected_runtime_mounts", ("unexpected runtime mounts are present",)),
     ("runtime_policy_unexpected_image_mounts", ("unexpected image mounts are present",)),
     ("runtime_policy_unexpected_other_mounts", ("unexpected other mounts are present",)),
-    (
-        "runtime_policy_unexpected_mixed_mounts",
-        ("unexpected mixed-class container mounts are present",),
-    ),
     ("runtime_policy_rootfs_writable", ("container root filesystem is writable",)),
     ("runtime_policy_stage_writable", ("staged test files are writable",)),
     ("runtime_policy_stage_identity_missing", ("expected stage identity is missing",)),

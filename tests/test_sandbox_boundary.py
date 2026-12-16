@@ -7,6 +7,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -25,6 +26,9 @@ from faultweft.sandbox import (
     SANDBOX_PROFILE_VALUE,
 )
 
+if sys.platform == "linux":
+    from sandbox.runner import _first_mountpoint_class, _mountpoint_class
+
 
 IMAGE_ID = "sha256:" + "a" * 64
 EMPTY_TEST_SHA256 = hashlib.sha256(b"").hexdigest()
@@ -35,6 +39,26 @@ _PREFLIGHT_SPEC = importlib.util.spec_from_file_location(
 assert _PREFLIGHT_SPEC is not None and _PREFLIGHT_SPEC.loader is not None
 _PREFLIGHT = importlib.util.module_from_spec(_PREFLIGHT_SPEC)
 _PREFLIGHT_SPEC.loader.exec_module(_PREFLIGHT)
+
+
+@unittest.skipUnless(sys.platform == "linux", "mountpoint checks require Linux")
+class MountpointClassificationTests(unittest.TestCase):
+    def test_mountpoint_classes_are_fixed(self) -> None:
+        cases = {
+            "/proc/custom": "procfs",
+            "/sys/custom": "sysfs",
+            "/dev/custom": "device",
+            "/etc/custom": "config",
+            "/run/custom": "runtime",
+            "/opt/custom": "image",
+            "/unknown/custom": "other",
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(_mountpoint_class(path), expected)
+
+    def test_multiple_classes_use_fixed_priority(self) -> None:
+        self.assertEqual(_first_mountpoint_class({"/sys/custom", "/proc/custom"}), "procfs")
 
 
 class UntrustedSandboxBoundaryTests(unittest.TestCase):
@@ -78,9 +102,6 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ),
             "FaultWeft sandbox policy check failed: unexpected sysfs mounts are present": (
                 "runtime_policy_unexpected_sysfs_mounts"
-            ),
-            "FaultWeft sandbox policy check failed: unexpected mixed-class container mounts are present": (
-                "runtime_policy_unexpected_mixed_mounts"
             ),
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"
