@@ -6,7 +6,8 @@
 
 - GitHub Actions run [#49914581519](https://github.com/sulvare/FaultWeft/actions/runs/49914581519) для `main` прошёл Linux Python 3.11/3.12 и CLI на Windows/macOS. Это подтверждает CLI, но не sandbox на macOS: backend намеренно Linux-only.
 - В отдельной рабочей ветке собран экспериментальный rootless Podman backend и Linux attack suite; `SANDBOX_BACKEND_VERIFIED` оставлен `False`. Исправлены локально проверяемые ошибки классификации mount и чтение пустой read-only tmpfs `/sys/dev/block`; временные исходники тестов теперь находятся в закрытом каталоге.
-- Локально: `pytest` — 375 passed, 21 skipped, 163 subtests; Ruff lint/format и mypy прошли. Linux Podman attack suite в текущей Windows-среде не запускался.
+- Первый Linux CI run [#49924917379](https://github.com/sulvare/FaultWeft/actions/runs/49924917379) подтвердил блокировку hostile OCI hook, но attack suite упал на проверке пустого mount `/sys/dev/block`. Следующий run получит более точную безопасную категорию ошибки.
+- Локально: после уточнения категорий `pytest` — 375 passed, 21 skipped, 166 subtests; Ruff lint/format и mypy прошли. Linux Podman attack suite локально не запускался.
 - Остаются: сделать Linux attack CI зелёным, подтвердить источник доверенного sandbox-образа и пройти отдельное security review. До этого запуск недоверенных тестов остаётся заблокирован.
 ## 2026-12-17 — Этапы 10, 11 и 13 перенесены в main
 

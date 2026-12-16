@@ -35,6 +35,7 @@ if sys.platform == "linux":
     from sandbox.runner import (
         _first_mountpoint_class,
         _is_empty_readonly_tmpfs,
+        _empty_readonly_tmpfs_error,
         _mountpoint_class,
     )
 
@@ -92,6 +93,12 @@ class MountpointClassificationTests(unittest.TestCase):
         self.assertFalse(_is_empty_readonly_tmpfs(({"rw"}, "tmpfs", {"size": "0k"})))
         self.assertFalse(_is_empty_readonly_tmpfs(({"ro"}, "tmpfs", {"size": "1k"})))
         self.assertFalse(_is_empty_readonly_tmpfs(({"ro"}, "sysfs", {"size": "0k"})))
+        self.assertEqual(
+            _empty_readonly_tmpfs_error(({"ro"}, "sysfs", {"size": "0k"})),
+            "filesystem",
+        )
+        self.assertEqual(_empty_readonly_tmpfs_error(({"rw"}, "tmpfs", {"size": "0k"})), "flags")
+        self.assertEqual(_empty_readonly_tmpfs_error(({"ro"}, "tmpfs", {"size": "1k"})), "size")
 
 
 class UntrustedSandboxBoundaryTests(unittest.TestCase):
@@ -159,6 +166,15 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ),
             "FaultWeft sandbox policy check failed: unexpected sysfs_dev_block_root mounts are present": (
                 "runtime_policy_unexpected_sysfs_dev_block_root_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_dev_block_root_filesystem mounts are present": (
+                "runtime_policy_unexpected_sysfs_dev_block_root_filesystem_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_dev_block_root_flags mounts are present": (
+                "runtime_policy_unexpected_sysfs_dev_block_root_flags_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_dev_block_root_size mounts are present": (
+                "runtime_policy_unexpected_sysfs_dev_block_root_size_mounts"
             ),
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"

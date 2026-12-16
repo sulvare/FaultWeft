@@ -127,6 +127,18 @@ _RUNNER_POLICY_ERROR_MARKERS = (
         ("unexpected sysfs_dev_block_root mounts are present",),
     ),
     (
+        "runtime_policy_unexpected_sysfs_dev_block_root_filesystem_mounts",
+        ("unexpected sysfs_dev_block_root_filesystem mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_dev_block_root_flags_mounts",
+        ("unexpected sysfs_dev_block_root_flags mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_dev_block_root_size_mounts",
+        ("unexpected sysfs_dev_block_root_size mounts are present",),
+    ),
+    (
         "runtime_policy_unexpected_sysfs_dev_block_nested_mounts",
         ("unexpected sysfs_dev_block_nested mounts are present",),
     ),

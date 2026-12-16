@@ -219,13 +219,20 @@ def _require_tmpfs(
 def _is_empty_readonly_tmpfs(
     mount: tuple[set[str], str, dict[str, str]],
 ) -> bool:
+    return _empty_readonly_tmpfs_error(mount) is None
+
+
+def _empty_readonly_tmpfs_error(
+    mount: tuple[set[str], str, dict[str, str]],
+) -> str | None:
     options, filesystem, super_options = mount
-    return (
-        filesystem == "tmpfs"
-        and "ro" in options
-        and "rw" not in options
-        and _size_in_bytes(super_options.get("size", "")) == 0
-    )
+    if filesystem != "tmpfs":
+        return "filesystem"
+    if "ro" not in options or "rw" in options:
+        return "flags"
+    if _size_in_bytes(super_options.get("size", "")) != 0:
+        return "size"
+    return None
 
 
 def _verify_policy() -> None:
@@ -247,8 +254,10 @@ def _verify_policy() -> None:
 
     mounts = _mount_records()
     sysfs_dev_block_mask = mounts.get("/sys/dev/block")
-    if sysfs_dev_block_mask is not None and not _is_empty_readonly_tmpfs(sysfs_dev_block_mask):
-        raise RuntimeError("unexpected sysfs_dev_block_root mounts are present")
+    if sysfs_dev_block_mask is not None:
+        mask_error = _empty_readonly_tmpfs_error(sysfs_dev_block_mask)
+        if mask_error is not None:
+            raise RuntimeError(f"unexpected sysfs_dev_block_root_{mask_error} mounts are present")
     unexpected_mountpoints = set(mounts) - _ALLOWED_MOUNTPOINTS
     if unexpected_mountpoints:
         if "/etc/hosts" in unexpected_mountpoints:
