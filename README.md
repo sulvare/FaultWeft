@@ -6,6 +6,8 @@ FaultWeft is a local-first toolkit for turning AI-agent execution traces into re
 
 > Status: early development. APIs are experimental and not production-ready.
 
+[![Support the author via DonationAlerts](docs/support-author.svg)](https://www.donationalerts.com/r/sulvare)
+
 ## The problem
 
 An agent can fail because it chose the wrong action, called a tool with invalid arguments, or performed steps in an unsafe order. A log may show what happened, but it does not automatically protect the project from the same failure happening again.
