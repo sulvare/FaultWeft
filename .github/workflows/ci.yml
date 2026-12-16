@@ -166,6 +166,7 @@ jobs:
         run: python -m pytest tests/test_sandbox_boundary.py tests/test_sandbox_attacks.py -q -o addopts=''
 
       - name: Confirm the hostile hook was never executed
+        if: always()
         run: test ! -e /tmp/faultweft-precreate-hook-ran
 
   cli-platforms:

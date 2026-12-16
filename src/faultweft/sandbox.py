@@ -59,7 +59,7 @@ no_hosts = true
 volumes = []
 
 [engine]
-hooks_dir = []
+hooks_dir = [{hooks_dir}]
 image_volume_mode = "ignore"
 """
 
@@ -206,9 +206,12 @@ def run_untrusted_test(
 
 
 def _prepare_runtime_config(directory: Path) -> tuple[Path, Path]:
-    """Disable user and system default mounts while locking container defaults."""
+    """Use private empty hooks/mount configs and lock container defaults."""
     config_file = directory / "containers.conf"
-    config_file.write_text(_LOCKED_CONTAINERS_CONFIG, encoding="utf-8")
+    hooks_dir = directory / "empty-hooks"
+    hooks_dir.mkdir(mode=0o500)
+    config = _LOCKED_CONTAINERS_CONFIG.format(hooks_dir=json.dumps(str(hooks_dir)))
+    config_file.write_text(config, encoding="utf-8")
     config_file.chmod(0o400)
 
     config_home = directory / "xdg"
@@ -234,6 +237,7 @@ def _runtime_environment(config_file: Path, config_home: Path) -> dict[str, str]
     environment["TMPDIR"] = "/tmp"
     environment["CONTAINERS_CONF"] = str(config_file)
     environment["XDG_CONFIG_HOME"] = str(config_home)
+    environment["FAULTWEFT_PODMAN_HOOKS_DIR"] = str(config_file.parent / "empty-hooks")
     return environment
 
 
@@ -487,6 +491,7 @@ def _execute_container(
     stage_stat = stage.stat()
     command = [
         runtime,
+        f"--hooks-dir={environment['FAULTWEFT_PODMAN_HOOKS_DIR']}",
         "run",
         "--rm",
         "--name",

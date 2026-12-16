@@ -52,6 +52,9 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             mounts_config = (config_home / "containers" / "mounts.conf").read_text()
             locked_defaults = config_file.read_text(encoding="utf-8")
             parsed_config = tomllib.loads(locked_defaults)
+            hooks_dir = Path(environment["FAULTWEFT_PODMAN_HOOKS_DIR"])
+            self.assertTrue(hooks_dir.is_dir())
+            self.assertEqual(list(hooks_dir.iterdir()), [])
 
         self.assertEqual(environment["XDG_CONFIG_HOME"], str(config_home))
         self.assertEqual(environment["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus")
@@ -62,9 +65,8 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         self.assertIn('host_containers_internal_ip = "none"', locked_defaults)
         self.assertIn("no_hosts = true", locked_defaults)
         self.assertIn("[engine]", locked_defaults)
-        self.assertIn("hooks_dir = []", locked_defaults)
         self.assertIn('image_volume_mode = "ignore"', locked_defaults)
-        self.assertEqual(parsed_config["engine"]["hooks_dir"], [])
+        self.assertEqual(parsed_config["engine"]["hooks_dir"], [str(hooks_dir)])
         self.assertEqual(parsed_config["engine"]["image_volume_mode"], "ignore")
 
     def test_requires_explicit_approval_before_probe_or_file_access(self) -> None:
@@ -364,7 +366,10 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ):
                 result = _execute_container(
                     "podman",
-                    {"PATH": ""},
+                    {
+                        "PATH": "",
+                        "FAULTWEFT_PODMAN_HOOKS_DIR": "/tmp/faultweft-empty-hooks",
+                    },
                     stage,
                     IMAGE_ID,
                     timeout_seconds=1,
@@ -373,6 +378,8 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         self.assertEqual(result.status, "passed")
         self.assertIs(start.call_args.kwargs["stdin"], subprocess.DEVNULL)
         command = start.call_args.args[0]
+        self.assertIn("--hooks-dir=/tmp/faultweft-empty-hooks", command)
+        self.assertEqual(command[2], "run")
         self.assertIn(f"--env=FAULTWEFT_STAGE_DEVICE={stage_details.st_dev}", command)
         self.assertIn(f"--env=FAULTWEFT_STAGE_INODE={stage_details.st_ino}", command)
         self.assertEqual(command[-5], IMAGE_ID.removeprefix("sha256:"))
