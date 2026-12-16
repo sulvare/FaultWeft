@@ -64,6 +64,19 @@ _RUNTIME_ERROR_MARKERS = (
         ),
     ),
     ("runtime_storage_setup_failed", ("storage driver", "graphroot", "overlay")),
+    ("runtime_mount_relabel_failed", ("relabel", "selinux", "labeling")),
+    (
+        "runtime_mount_permission_denied",
+        ("permission denied", "operation not permitted", "not shared"),
+    ),
+    (
+        "runtime_mount_source_missing",
+        ("no such file or directory", "not a directory", "does not exist"),
+    ),
+    (
+        "runtime_mount_option_rejected",
+        ("invalid mount", "invalid argument", "unknown mount option"),
+    ),
     ("runtime_mount_setup_failed", ("mount", "bind mount")),
     (
         "runtime_permission_denied",

@@ -30,9 +30,13 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
     def test_runtime_failure_output_maps_to_safe_categories(self) -> None:
         cases = {
             "Error: invalid configuration for cgroup: memory.swap.max": "runtime_cgroup_setup_failed",
-            "Error: mounting /tmp failed: operation not permitted": "runtime_mount_setup_failed",
+            "Error: mounting /tmp failed: operation not permitted": "runtime_mount_permission_denied",
             "Error: unknown flag: --test-option": "runtime_option_rejected",
             "Error: could not find image": "runtime_image_setup_failed",
+            "Error: relabeling volume failed": "runtime_mount_relabel_failed",
+            "Error: mounting /work: operation not permitted": "runtime_mount_permission_denied",
+            "Error: mounting source: no such file or directory": "runtime_mount_source_missing",
+            "Error: invalid mount argument": "runtime_mount_option_rejected",
             "Error: opaque private detail": "runtime_error_unclassified",
         }
         for runtime_output, expected in cases.items():
