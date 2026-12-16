@@ -1,0 +1,34 @@
+name: Feature request
+description: Suggest a focused improvement to FaultWeft.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: Do not include credentials, personal data, or production traces.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What task is difficult or currently unsupported?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the smallest useful behavior from a user's perspective.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: textarea
+    id: example
+    attributes:
+      label: Synthetic example
+      description: Share a short synthetic example if it helps explain the request.
+    validations:
+      required: false

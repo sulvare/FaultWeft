@@ -1,0 +1,106 @@
+name: Release artifacts
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and verify release artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Verify release tag matches package version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          version = project["project"]["version"]
+          expected = f"v{version}"
+          actual = os.environ["RELEASE_TAG"]
+          if actual != expected:
+              raise SystemExit(f"Release tag {actual!r} must match {expected!r}.")
+          print(f"Release tag matches package version {version}.")
+          PY
+
+      - name: Install pinned Python build frontend
+        run: python -m pip install --disable-pip-version-check "build==1.6.1"
+
+      - name: Build wheel and source archive
+        run: python -m build --sdist --wheel --outdir dist
+
+      - name: Create and verify SHA-256 manifest
+        run: |
+          python - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+
+          wheels = sorted(Path("dist").glob("*.whl"))
+          sources = sorted(Path("dist").glob("*.tar.gz"))
+          if len(wheels) != 1 or len(sources) != 1:
+              raise SystemExit(
+                  f"Expected one wheel and one source archive; got {len(wheels)} wheels and {len(sources)} source archives."
+              )
+          artifacts = [*wheels, *sources]
+          manifest = Path("dist/SHA256SUMS")
+          manifest.write_text(
+              "".join(f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in artifacts),
+              encoding="utf-8",
+          )
+          for line in manifest.read_text(encoding="utf-8").splitlines():
+              expected, name = line.split("  ", 1)
+              actual = sha256((manifest.parent / name).read_bytes()).hexdigest()
+              if actual != expected:
+                  raise SystemExit(f"Checksum verification failed for {name}.")
+          print("Built distribution checksums verified.")
+          PY
+
+      - name: Install and smoke-test the wheel in a clean environment
+        env:
+          CHECK_DIR: ${{ runner.temp }}/faultweft-wheel-check
+          REPO_ROOT: ${{ github.workspace }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m venv "$CHECK_DIR"
+          "$CHECK_DIR/bin/python" -m pip install --no-deps "$REPO_ROOT"/dist/*.whl
+          "$CHECK_DIR/bin/faultweft" --help
+          "$CHECK_DIR/bin/faultweft" validate "$REPO_ROOT/examples/sample_trace.jsonl"
+          "$CHECK_DIR/bin/python" -c 'import os; from importlib.metadata import metadata, version; m = metadata("faultweft"); assert version("faultweft") == os.environ["RELEASE_TAG"].removeprefix("v"); assert m.get("License-Expression") == "Apache-2.0"; assert "LICENSE" in m.get_all("License-File", [])'
+          "$CHECK_DIR/bin/python" "$REPO_ROOT/examples/end_to_end_synthetic.py"
+
+      - name: Install and smoke-test the source archive in a clean environment
+        env:
+          CHECK_DIR: ${{ runner.temp }}/faultweft-sdist-check
+          REPO_ROOT: ${{ github.workspace }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m venv "$CHECK_DIR"
+          "$CHECK_DIR/bin/python" -m pip install --no-deps "$REPO_ROOT"/dist/*.tar.gz
+          "$CHECK_DIR/bin/faultweft" --help
+          "$CHECK_DIR/bin/faultweft" validate "$REPO_ROOT/examples/sample_trace.jsonl"
+          "$CHECK_DIR/bin/python" -c 'import os; from importlib.metadata import metadata, version; m = metadata("faultweft"); assert version("faultweft") == os.environ["RELEASE_TAG"].removeprefix("v"); assert m.get("License-Expression") == "Apache-2.0"; assert "LICENSE" in m.get_all("License-File", [])'
+          "$CHECK_DIR/bin/python" "$REPO_ROOT/examples/end_to_end_synthetic.py"
+
+      - name: Upload verified assets to the published GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz dist/SHA256SUMS

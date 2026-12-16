@@ -1,0 +1,45 @@
+name: Bug report
+description: Report a reproducible problem in FaultWeft.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Use synthetic or sanitized examples. Do not include passwords, API keys, personal data, or
+        production traces. Do not report security-sensitive details in a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: FaultWeft version or commit
+      placeholder: "0.1.0 or short commit ID"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS and Python version.
+      placeholder: "Windows 11, Python 3.11"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal synthetic example and command, if possible.
+      placeholder: "1. ...\n2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Paste only sanitized logs or synthetic traces.
+    validations:
+      required: false

@@ -54,6 +54,8 @@ write_trace_file(completed, "demo-search.json")  # Explicit, local, redacted per
 
 You need Python 3.11 or newer. Run the commands from the project root. The virtual environment keeps FaultWeft's installation separate from other Python projects. These commands use its Python directly, so you do not need to activate it.
 
+For a guided installation, release-wheel checksum verification, and the main CLI tasks, see the [User Guide](docs/USER_GUIDE.md). FaultWeft is not published to PyPI; repository access controls access to source and GitHub release assets. Planned release notes are in [CHANGELOG.md](CHANGELOG.md).
+
 **Windows PowerShell:**
 
 ```powershell
