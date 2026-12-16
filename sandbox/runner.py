@@ -17,6 +17,7 @@ EXPECTED_MEMORY = "268435456"
 EXPECTED_PIDS = "32"
 EXPECTED_CPU = "100000 100000"
 EXPECTED_NOFILE = 64
+# Podman masks or makes these built-in OCI paths read-only; other mounts fail closed.
 _ALLOWED_MOUNTPOINTS = {
     "/",
     "/dev",
@@ -26,16 +27,27 @@ _ALLOWED_MOUNTPOINTS = {
     "/etc/hostname",
     "/etc/resolv.conf",
     "/proc",
+    "/proc/acpi",
+    "/proc/asound",
     "/proc/bus",
     "/proc/fs",
     "/proc/irq",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
     "/proc/scsi",
     "/proc/sys",
     "/proc/sysrq-trigger",
+    "/proc/timer_list",
+    "/proc/timer_stats",
     "/run",
     "/run/.containerenv",
     "/sys",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware",
     "/sys/fs/cgroup",
+    "/sys/fs/selinux",
     "/tmp",
     "/var/tmp",
     "/work",
