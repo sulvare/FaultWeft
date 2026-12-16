@@ -80,6 +80,8 @@ _MOUNTPOINT_CLASS_ORDER = (
     "sysfs_bus",
     "sysfs_class",
     "sysfs_dev_block",
+    "sysfs_dev_block_root",
+    "sysfs_dev_block_nested",
     "sysfs_dev_char",
     "sysfs_dev_other",
     "sysfs_devices",
@@ -181,6 +183,10 @@ def _size_in_bytes(value: str) -> int | None:
 
 
 def _mountpoint_class(path: str) -> str:
+    if path == "/sys/dev/block":
+        return "sysfs_dev_block_root"
+    if path.startswith("/sys/dev/block/"):
+        return "sysfs_dev_block_nested"
     for prefix, category in _MOUNTPOINT_CLASSES:
         if path == prefix or path.startswith(prefix + "/"):
             return category

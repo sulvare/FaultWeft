@@ -60,6 +60,8 @@ SAFE_RUNNER_ERROR_CATEGORIES = {
     "runtime_policy_unexpected_sysfs_bus_mounts",
     "runtime_policy_unexpected_sysfs_class_mounts",
     "runtime_policy_unexpected_sysfs_dev_block_mounts",
+    "runtime_policy_unexpected_sysfs_dev_block_root_mounts",
+    "runtime_policy_unexpected_sysfs_dev_block_nested_mounts",
     "runtime_policy_unexpected_sysfs_dev_char_mounts",
     "runtime_policy_unexpected_sysfs_dev_other_mounts",
     "runtime_policy_unexpected_sysfs_devices_mounts",
