@@ -52,6 +52,14 @@ _ALLOWED_MOUNTPOINTS = {
     "/var/tmp",
     "/work",
 }
+_MOUNTPOINT_CLASSES = (
+    ("/proc", "procfs"),
+    ("/sys", "sysfs"),
+    ("/dev", "device"),
+    ("/etc", "config"),
+    ("/run", "runtime"),
+    ("/opt", "image"),
+)
 LANDLOCK_CREATE_RULESET_SYSCALL = 444
 LANDLOCK_ADD_RULE_SYSCALL = 445
 LANDLOCK_RESTRICT_SELF_SYSCALL = 446
@@ -135,6 +143,13 @@ def _size_in_bytes(value: str) -> int | None:
         return None
 
 
+def _mountpoint_class(path: str) -> str:
+    for prefix, category in _MOUNTPOINT_CLASSES:
+        if path == prefix or path.startswith(prefix + "/"):
+            return category
+    return "other"
+
+
 def _require_tmpfs(
     mounts: dict[str, tuple[set[str], str, dict[str, str]]],
     path: str,
@@ -168,7 +183,15 @@ def _verify_policy() -> None:
     mounts = _mount_records()
     unexpected_mountpoints = set(mounts) - _ALLOWED_MOUNTPOINTS
     if unexpected_mountpoints:
-        raise RuntimeError(f"unexpected container mounts: {sorted(unexpected_mountpoints)}")
+        if "/etc/hosts" in unexpected_mountpoints:
+            raise RuntimeError("host name data is mounted in the container")
+        if "/opt/faultweft-image-volume" in unexpected_mountpoints:
+            raise RuntimeError("image-declared volume is mounted in the container")
+        classes = {_mountpoint_class(path) for path in unexpected_mountpoints}
+        if len(classes) == 1:
+            category = next(iter(classes))
+            raise RuntimeError(f"unexpected {category} mounts are present")
+        raise RuntimeError("unexpected mixed-class container mounts are present")
     root_mount = mounts.get("/")
     stage_mount = mounts.get("/work")
     if root_mount is None or "ro" not in root_mount[0]:

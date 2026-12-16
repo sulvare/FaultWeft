@@ -73,6 +73,15 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             "FaultWeft sandbox policy check failed: Landlock ABI 3 or newer is required": (
                 "runtime_policy_landlock_unsupported"
             ),
+            "FaultWeft sandbox policy check failed: unexpected procfs mounts are present": (
+                "runtime_policy_unexpected_procfs_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs mounts are present": (
+                "runtime_policy_unexpected_sysfs_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected mixed-class container mounts are present": (
+                "runtime_policy_unexpected_mixed_mounts"
+            ),
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"
             ),
