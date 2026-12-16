@@ -39,7 +39,7 @@ Copy this section for each component actually used.
 
 ## Current status
 
-No third-party source code has been copied into FaultWeft. `pytest` is declared only in the optional `dev` extra (`pytest>=8.0`); `langchain` and `langchain-core` are declared only in the optional `langchain` extra. None is a base runtime dependency. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
+No third-party source code has been copied into FaultWeft. `pytest` is declared in the optional `dev` extra (`pytest>=8.0`) and is separately pinned with hashes inside the experimental sandbox image; `langchain` and `langchain-core` are declared only in the optional `langchain` extra. None is a base runtime dependency. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
 
 ### pytest — optional development/test dependency
 
@@ -60,6 +60,14 @@ No third-party source code has been copied into FaultWeft. `pytest` is declared 
 - Security/dependency review: Dev-only; not a sandbox. The lower-bound-only version range is not locked to a release.
 - Reviewer and review date: Initial repository shortlist recorded in `docs/OPEN_SOURCE_AUDIT.md` on 2026-12-13; no release-specific review recorded.
 - Removal/replacement plan: Remove it from the `dev` extra if pytest is no longer used, or pin and re-review a selected release.
+
+### Experimental sandbox image — pinned test dependencies
+
+- Source: official Python image `python:3.11.18-slim-bookworm`, pinned by digest in [sandbox/Containerfile](../sandbox/Containerfile); Python version and image variant are listed by [docker-library/python](https://github.com/docker-library/python/blob/master/versions.json).
+- Purpose: provide a fixed Python interpreter and pytest inside the isolated CI/test container; these packages do not become FaultWeft runtime dependencies.
+- Exact package versions and artifact hashes: [sandbox/requirements.txt](../sandbox/requirements.txt); pip enforces them with `--require-hashes` during image build.
+- License/source review on 2026-12-16: pytest 9.2.0 — MIT ([PyPI](https://pypi.org/project/pytest/9.2.0/)); iniconfig 2.3.1 — MIT ([PyPI](https://pypi.org/project/iniconfig/2.3.1/)); packaging 26.4 — Apache-2.0 OR BSD-2-Clause ([PyPI](https://pypi.org/project/packaging/26.4/)); pluggy 1.7.0 — MIT ([PyPI](https://pypi.org/project/pluggy/1.7.0/)); Pygments 2.21.0 — BSD-2-Clause ([PyPI](https://pypi.org/project/Pygments/2.21.0/)).
+- Security status: image source and dependency pins are explicit, but the image ID and profile label do not prove provenance. Treat the image build and host runtime as trusted inputs; keep the API blocked until attack CI and a separate security review pass. No image is published or redistributed by this project.
 
 ### LangChain — optional framework adapter dependency
 

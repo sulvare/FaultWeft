@@ -1,13 +1,20 @@
 # Прогресс разработки
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
+
+## 2026-12-17 — macOS CLI подтверждён; проверка sandbox продолжается
+
+- GitHub Actions run [#49914581519](https://github.com/sulvare/FaultWeft/actions/runs/49914581519) для `main` прошёл Linux Python 3.11/3.12 и CLI на Windows/macOS. Это подтверждает CLI, но не sandbox на macOS: backend намеренно Linux-only.
+- В отдельной рабочей ветке собран экспериментальный rootless Podman backend и Linux attack suite; `SANDBOX_BACKEND_VERIFIED` оставлен `False`. Исправлены локально проверяемые ошибки классификации mount и чтение пустой read-only tmpfs `/sys/dev/block`; временные исходники тестов теперь находятся в закрытом каталоге.
+- Локально: `pytest` — 375 passed, 21 skipped, 163 subtests; Ruff lint/format и mypy прошли. Linux Podman attack suite в текущей Windows-среде не запускался.
+- Остаются: сделать Linux attack CI зелёным, подтвердить источник доверенного sandbox-образа и пройти отдельное security review. До этого запуск недоверенных тестов остаётся заблокирован.
 ## 2026-12-17 — Этапы 10, 11 и 13 перенесены в main
 
 - Добавлен Apache-2.0 мини-корпус из четырёх синтетических трасс для трёх детерминированных правил. Evaluator считает TP/FP/FN и precision/recall по case_id, rule_id и step_index; результат 1.0 проверяет только соответствие этой синтетической разметке.
 - Документы и CLI отделяют структурные сигналы трассы от семантической истинности ответа; анализатор не заявляет, что проверяет фактическую правдивость.
 - JSONL читает и пишет построчно с границами 10 MiB и 10 000 событий. Добавлены тесты максимальной трассы, точного round-trip и параллельной атомарной записи, а также ручной benchmark на 100/1 000/10 000 событий.
 - Предыдущий локальный Windows baseline на 10 000 событий записан в docs/JSONL_SCALABILITY.md; цифры относятся к tracemalloc, не RSS и не гарантированный предел памяти.
-- Этапы 10, 11 и 13 опубликованы в `main` (commit `eef046a`); проверка remote подтвердила тот же SHA. Локально: pytest — 356 passed, 4 skipped, 114 subtests; Ruff lint/format, mypy src, compileall и benchmark smoke на 100 событиях — прошли. GitHub Actions для нового commit пока не подтверждён: GitHub-коннектор отключён.
+- Этапы 10, 11 и 13 опубликованы в `main` (commit `eef046a`); проверка remote подтвердила тот же SHA. Локально: pytest — 356 passed, 4 skipped, 114 subtests; Ruff lint/format, mypy src, compileall и benchmark smoke на 100 событиях — прошли. GitHub Actions run [#49914581519](https://github.com/sulvare/FaultWeft/actions/runs/49914581519) для `main` (`701a33f`) прошёл на Linux Python 3.11/3.12 и для CLI на Windows/macOS.
 
 ## 2026-12-16 — Этап 11: приватность и хранение трасс
 

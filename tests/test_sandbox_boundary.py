@@ -1,0 +1,629 @@
+from __future__ import annotations
+
+import hashlib
+from contextlib import redirect_stdout
+import importlib.util
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from faultweft import run_untrusted_test
+from faultweft.sandbox import (
+    _execute_container,
+    _classify_runtime_error,
+    _create_private_stage,
+    _prepare_runtime_config,
+    _prepare_stage,
+    _read_selected_test,
+    _runtime_environment,
+    _verify_runtime,
+    _make_stage_read_only,
+    _make_stage_writable,
+    SANDBOX_PROFILE_VALUE,
+)
+
+if sys.platform == "linux":
+    from sandbox.runner import (
+        _first_mountpoint_class,
+        _is_empty_readonly_tmpfs,
+        _mountpoint_class,
+    )
+
+
+IMAGE_ID = "sha256:" + "a" * 64
+EMPTY_TEST_SHA256 = hashlib.sha256(b"").hexdigest()
+_PREFLIGHT_SPEC = importlib.util.spec_from_file_location(
+    "faultweft_sandbox_preflight",
+    Path(__file__).resolve().parents[1] / "sandbox" / "preflight.py",
+)
+assert _PREFLIGHT_SPEC is not None and _PREFLIGHT_SPEC.loader is not None
+_PREFLIGHT = importlib.util.module_from_spec(_PREFLIGHT_SPEC)
+_PREFLIGHT_SPEC.loader.exec_module(_PREFLIGHT)
+
+
+@unittest.skipUnless(sys.platform == "linux", "mountpoint checks require Linux")
+class MountpointClassificationTests(unittest.TestCase):
+    def test_mountpoint_classes_are_fixed(self) -> None:
+        cases = {
+            "/proc/custom": "procfs",
+            "/sys/devices/custom": "sysfs_devices",
+            "/sys/block/custom": "sysfs_block",
+            "/sys/bus/custom": "sysfs_bus",
+            "/sys/class/custom": "sysfs_class",
+            "/sys/dev/block/custom": "sysfs_dev_block",
+            "/sys/dev/block/custom/holders": "sysfs_dev_block",
+            "/sys/dev/block": "sysfs_dev_block_root",
+            "/sys/dev/block/8:0": "sysfs_dev_block_nested",
+            "/sys/dev/block/8:0/holders": "sysfs_dev_block_nested",
+            "/sys/dev/char/custom": "sysfs_dev_char",
+            "/sys/dev/custom": "sysfs_dev_other",
+            "/sys/fs/custom": "sysfs_fs",
+            "/sys/hypervisor/custom": "sysfs_hypervisor",
+            "/sys/kernel/custom": "sysfs_kernel",
+            "/sys/module/custom": "sysfs_module",
+            "/sys/power/custom": "sysfs_power",
+            "/sys/subsystem/custom": "sysfs_subsystem",
+            "/sys/firmware/custom": "sysfs_firmware",
+            "/sys/custom": "sysfs_other",
+            "/dev/custom": "device",
+            "/etc/custom": "config",
+            "/run/custom": "runtime",
+            "/opt/custom": "image",
+            "/unknown/custom": "other",
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(_mountpoint_class(path), expected)
+
+    def test_multiple_classes_use_fixed_priority(self) -> None:
+        self.assertEqual(_first_mountpoint_class({"/sys/custom", "/proc/custom"}), "procfs")
+
+    def test_only_empty_readonly_tmpfs_is_accepted_for_podman_block_mask(self) -> None:
+        self.assertTrue(_is_empty_readonly_tmpfs(({"ro"}, "tmpfs", {"size": "0k"})))
+        self.assertFalse(_is_empty_readonly_tmpfs(({"rw"}, "tmpfs", {"size": "0k"})))
+        self.assertFalse(_is_empty_readonly_tmpfs(({"ro"}, "tmpfs", {"size": "1k"})))
+        self.assertFalse(_is_empty_readonly_tmpfs(({"ro"}, "sysfs", {"size": "0k"})))
+
+
+class UntrustedSandboxBoundaryTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "directory mode checks require POSIX")
+    def test_readonly_stage_keeps_private_parent_unreadable(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="faultweft-private-stage-") as temp_name:
+            private_root = Path(temp_name)
+            stage = _create_private_stage(private_root)
+            _prepare_stage(stage, b"def test_synthetic():\n    assert True\n")
+            _make_stage_read_only(stage)
+            try:
+                self.assertEqual(stat.S_IMODE(private_root.stat().st_mode) & 0o077, 0)
+                self.assertEqual(stat.S_IMODE(stage.stat().st_mode), 0o555)
+                test_file = stage / "test_faultweft_case.py"
+                self.assertEqual(stat.S_IMODE(test_file.stat().st_mode), 0o444)
+            finally:
+                _make_stage_writable(stage)
+
+    def test_runtime_failure_output_maps_to_safe_categories(self) -> None:
+        cases = {
+            "Error: invalid configuration for cgroup: memory.swap.max": "runtime_cgroup_setup_failed",
+            "Error: mounting /tmp failed: operation not permitted": "runtime_mount_permission_denied",
+            "Error: unknown flag: --test-option": "runtime_option_rejected",
+            "Error: could not find image": "runtime_image_setup_failed",
+            "Error: relabeling volume failed": "runtime_mount_relabel_failed",
+            "Error: mounting /work: operation not permitted": "runtime_mount_permission_denied",
+            "Error: mounting source: no such file or directory": "runtime_mount_source_missing",
+            "Error: invalid mount argument": "runtime_mount_option_rejected",
+            "Error: mounting tmpfs at /dev/shm: failed": "runtime_mount_tmpfs_dev_shm_failed",
+            "Error: mounting tmpfs at /var/tmp: failed": "runtime_mount_tmpfs_var_tmp_failed",
+            "Error: mounting tmpfs at /tmp: failed": "runtime_mount_tmpfs_tmp_failed",
+            "Error: mounting tmpfs at /run: failed": "runtime_mount_tmpfs_run_failed",
+            "Error: mounting /dev/mqueue: failed": "runtime_mount_dev_mqueue_failed",
+            "Error: mounting /dev/pts: failed": "runtime_mount_dev_pts_failed",
+            "Error: mounting /work: failed": "runtime_mount_stage_failed",
+            "Error: mounting /etc/resolv.conf: failed": "runtime_mount_resolver_failed",
+            "Error: mounting /etc/hostname: failed": "runtime_mount_hostname_failed",
+            "Error: mounting /etc/hosts: failed": "runtime_mount_hosts_failed",
+            "Error: mounting /proc: failed": "runtime_mount_proc_failed",
+            "Error: mounting /sys: failed": "runtime_mount_sys_failed",
+            "Error: mounting /dev: failed": "runtime_mount_dev_failed",
+            "Error: mounting tmpfs to /root/overlay/merged/run: failed": "runtime_mount_tmpfs_run_failed",
+            "Error: mounting tmpfs: failed": "runtime_mount_tmpfs_setup_failed",
+            "Error: bind mount setup failed": "runtime_mount_bind_setup_failed",
+            "FaultWeft sandbox policy check failed: tmpfs mount flags are missing": (
+                "runtime_policy_tmpfs_flags_missing"
+            ),
+            "FaultWeft sandbox policy check failed: tmpfs size limit is missing; synthetic-secret": (
+                "runtime_policy_tmpfs_size_missing"
+            ),
+            "FaultWeft sandbox policy check failed: Landlock ABI 3 or newer is required": (
+                "runtime_policy_landlock_unsupported"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected procfs mounts are present": (
+                "runtime_policy_unexpected_procfs_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_fs mounts are present": (
+                "runtime_policy_unexpected_sysfs_fs_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_power mounts are present": (
+                "runtime_policy_unexpected_sysfs_power_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_dev_block mounts are present": (
+                "runtime_policy_unexpected_sysfs_dev_block_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_dev_block_root mounts are present": (
+                "runtime_policy_unexpected_sysfs_dev_block_root_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
+                "runtime_policy_no_new_privileges_missing"
+            ),
+            "FaultWeft sandbox policy check failed: seccomp syscall filter is missing": (
+                "runtime_policy_seccomp_missing"
+            ),
+            "FaultWeft sandbox policy check failed: unknown private detail; synthetic-secret": (
+                "runtime_policy_error_unclassified"
+            ),
+            "child output: FaultWeft sandbox policy check failed: tmpfs size limit is missing": (
+                "runtime_error_unclassified"
+            ),
+            "Error: opaque private detail": "runtime_error_unclassified",
+        }
+        for runtime_output, expected in cases.items():
+            with self.subTest(expected=expected):
+                self.assertEqual(_classify_runtime_error(runtime_output), expected)
+
+    def test_preflight_reports_first_failed_phase_without_runtime_output(self) -> None:
+        results = [
+            SimpleNamespace(returncode=0, stderr=""),
+            SimpleNamespace(
+                returncode=125,
+                stderr="user namespace setup failed: synthetic-private-output",
+            ),
+        ]
+        with (
+            patch.object(_PREFLIGHT.shutil, "which", return_value="/usr/bin/podman"),
+            patch.object(_PREFLIGHT.subprocess, "run", side_effect=results) as run,
+            patch.object(_PREFLIGHT, "_remove_container", return_value=True),
+        ):
+            summary = _PREFLIGHT.run_preflight(IMAGE_ID)
+
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(
+            summary,
+            "phase=identity;category=runtime_userns_setup_failed",
+        )
+        self.assertNotIn("synthetic-private-output", summary)
+        self.assertNotIn("--userns=keep-id:uid=65534,gid=65534", commands[0])
+        self.assertIn("--userns=keep-id:uid=65534,gid=65534", commands[1])
+        self.assertEqual(commands[1][-4:], ["-I", "-S", "-c", "pass"])
+
+    def test_preflight_cli_prints_only_the_safe_summary(self) -> None:
+        summary = "phase=identity;category=runtime_userns_setup_failed"
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ, {"FAULTWEFT_SANDBOX_IMAGE_ID": IMAGE_ID}),
+            patch.object(_PREFLIGHT, "run_preflight", return_value=summary),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(_PREFLIGHT.main(), 0)
+
+        self.assertEqual(output.getvalue(), summary + "\n")
+
+    def test_parent_directory_traversal_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as parent_name:
+            parent = Path(parent_name)
+            root = parent / "untrusted"
+            root.mkdir()
+            outside = parent / "outside.py"
+            outside.write_text("def test_noop(): pass\n", encoding="utf-8")
+
+            with self.assertRaises(ValueError):
+                _read_selected_test(root / ".." / "outside.py", root)
+
+    def test_podman_uses_private_empty_default_mount_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            config_file, config_home = _prepare_runtime_config(Path(temp_name))
+            with patch.dict(
+                "os.environ",
+                {
+                    "XDG_CONFIG_HOME": "/host/user/config",
+                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+                    "FAULTWEFT_TEST_SECRET": "must-not-be-passed",
+                },
+            ):
+                environment = _runtime_environment(config_file, config_home)
+            mounts_config = (config_home / "containers" / "mounts.conf").read_text()
+            locked_defaults = config_file.read_text(encoding="utf-8")
+            parsed_config = tomllib.loads(locked_defaults)
+            hooks_dir = Path(environment["FAULTWEFT_PODMAN_HOOKS_DIR"])
+            self.assertTrue(hooks_dir.is_dir())
+            self.assertEqual(list(hooks_dir.iterdir()), [])
+
+        self.assertEqual(environment["XDG_CONFIG_HOME"], str(config_home))
+        self.assertEqual(environment["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus")
+        self.assertNotIn("FAULTWEFT_TEST_SECRET", environment)
+        self.assertEqual(mounts_config, "")
+        self.assertNotIn("CONTAINERS_CONF_OVERRIDE", environment)
+        self.assertNotIn("dns_servers", locked_defaults)
+        self.assertIn('host_containers_internal_ip = "none"', locked_defaults)
+        self.assertIn("no_hosts = true", locked_defaults)
+        self.assertIn("[engine]", locked_defaults)
+        self.assertIn('image_volume_mode = "ignore"', locked_defaults)
+        self.assertEqual(parsed_config["engine"]["hooks_dir"], [str(hooks_dir)])
+        self.assertEqual(parsed_config["engine"]["image_volume_mode"], "ignore")
+
+    def test_requires_explicit_approval_before_probe_or_file_access(self) -> None:
+        with (
+            patch("faultweft.sandbox.shutil.which") as find_runtime,
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+            )
+
+        self.assertEqual(result.status, "approval_required")
+        self.assertFalse(result.started)
+        find_runtime.assert_not_called()
+        run_command.assert_not_called()
+        read_test.assert_not_called()
+
+    def test_rejects_unpinned_image_id_without_opening_test(self) -> None:
+        with (
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id="python:latest",
+                approved_image_id="python:latest",
+                expected_sha256=EMPTY_TEST_SHA256,
+                approved=True,
+            )
+
+        self.assertEqual(result.status, "invalid_image")
+        self.assertFalse(result.started)
+        run_command.assert_not_called()
+        read_test.assert_not_called()
+
+    def test_requires_explicit_approval_of_exact_image_digest(self) -> None:
+        for approved_image_id in (None, "sha256:" + "b" * 64):
+            with self.subTest(approved_image_id=approved_image_id):
+                with (
+                    patch("faultweft.sandbox.shutil.which") as find_runtime,
+                    patch("faultweft.sandbox._read_selected_test") as read_test,
+                ):
+                    result = run_untrusted_test(
+                        "missing-test.py",
+                        untrusted_root="missing-root",
+                        image_id=IMAGE_ID,
+                        approved_image_id=approved_image_id,
+                        expected_sha256=EMPTY_TEST_SHA256,
+                        approved=True,
+                    )
+
+                self.assertEqual(result.status, "approval_required")
+                find_runtime.assert_not_called()
+                read_test.assert_not_called()
+
+    def test_requires_a_valid_test_hash_before_runtime_or_file_access(self) -> None:
+        with (
+            patch("faultweft.sandbox.shutil.which") as find_runtime,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+                approved_image_id=IMAGE_ID,
+                expected_sha256="not-a-sha256",
+                approved=True,
+            )
+
+        self.assertEqual(result.status, "approval_required")
+        find_runtime.assert_not_called()
+        read_test.assert_not_called()
+
+    def test_changed_test_bytes_require_new_approval_before_start(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            test_file = root / "test_example.py"
+            test_file.write_text("def test_ok(): pass\n", encoding="utf-8")
+            original_temporary_directory = tempfile.TemporaryDirectory
+            with (
+                patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True),
+                patch("faultweft.sandbox.sys.platform", "linux"),
+                patch("faultweft.sandbox.os.getuid", return_value=1000, create=True),
+                patch("faultweft.sandbox.platform.machine", return_value="x86_64"),
+                patch("faultweft.sandbox.shutil.which", return_value="podman"),
+                patch("faultweft.sandbox._verify_runtime", return_value=True),
+                patch(
+                    "faultweft.sandbox._read_selected_test",
+                    return_value=b"def test_ok(): pass\n",
+                ),
+                patch(
+                    "faultweft.sandbox.tempfile.TemporaryDirectory",
+                    side_effect=lambda *args, **kwargs: original_temporary_directory(),
+                ),
+                patch("faultweft.sandbox._execute_container") as execute,
+            ):
+                result = run_untrusted_test(
+                    test_file,
+                    untrusted_root=root,
+                    image_id=IMAGE_ID,
+                    approved_image_id=IMAGE_ID,
+                    expected_sha256="0" * 64,
+                    approved=True,
+                )
+
+        self.assertEqual(result.status, "approval_required")
+        self.assertFalse(result.started)
+        execute.assert_not_called()
+
+    def test_rejects_invalid_timeout_before_runtime_or_file_access(self) -> None:
+        for timeout in (0, 301, float("inf"), True):
+            with self.subTest(timeout=timeout):
+                with (
+                    patch("faultweft.sandbox.shutil.which") as find_runtime,
+                    patch("faultweft.sandbox._read_selected_test") as read_test,
+                ):
+                    result = run_untrusted_test(
+                        "missing-test.py",
+                        untrusted_root="missing-root",
+                        image_id=IMAGE_ID,
+                        approved_image_id=IMAGE_ID,
+                        expected_sha256=EMPTY_TEST_SHA256,
+                        approved=True,
+                        timeout_seconds=timeout,
+                    )
+
+                self.assertEqual(result.status, "invalid_timeout")
+                find_runtime.assert_not_called()
+                read_test.assert_not_called()
+
+    def test_unverified_backend_stays_blocked_without_probe_or_file_access(self) -> None:
+        with (
+            patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", False),
+            patch("faultweft.sandbox.shutil.which") as find_runtime,
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+                approved_image_id=IMAGE_ID,
+                expected_sha256=EMPTY_TEST_SHA256,
+                approved=True,
+            )
+
+        self.assertEqual(result.status, "sandbox_unavailable")
+        self.assertFalse(result.started)
+        find_runtime.assert_not_called()
+        run_command.assert_not_called()
+        read_test.assert_not_called()
+
+    def test_rootless_cgroupfs_manager_is_rejected(self) -> None:
+        info = {
+            "host": {
+                "security": {"rootless": True, "seccompEnabled": True},
+                "cgroupManager": "cgroupfs",
+                "cgroupVersion": "2",
+                "cgroupControllers": ["cpu", "memory", "pids"],
+            }
+        }
+        with patch(
+            "faultweft.sandbox.subprocess.run",
+            return_value=SimpleNamespace(returncode=0, stdout=json.dumps(info)),
+        ) as run_command:
+            verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
+
+        self.assertFalse(verified)
+        run_command.assert_called_once()
+
+    def test_cgroup_v2_identifiers_are_accepted_and_v1_is_rejected(self) -> None:
+        podman_image_ids = (IMAGE_ID, IMAGE_ID.removeprefix("sha256:"))
+        for version in ("2", "v2"):
+            for podman_image_id in podman_image_ids:
+                with self.subTest(version=version, podman_image_id=podman_image_id):
+                    info = {
+                        "host": {
+                            "security": {"rootless": True, "seccompEnabled": True},
+                            "cgroupManager": "systemd",
+                            "cgroupVersion": version,
+                            "cgroupControllers": ["cpu", "memory", "pids"],
+                        }
+                    }
+                    with patch(
+                        "faultweft.sandbox.subprocess.run",
+                        side_effect=[
+                            SimpleNamespace(returncode=0, stdout=json.dumps(info)),
+                            SimpleNamespace(
+                                returncode=0,
+                                stdout=f"{podman_image_id}|{SANDBOX_PROFILE_VALUE}\n",
+                            ),
+                        ],
+                    ) as run_command:
+                        verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
+
+                    self.assertTrue(verified)
+                    self.assertEqual(run_command.call_count, 2)
+                    inspect_command = run_command.call_args_list[1].args[0]
+                    self.assertEqual(inspect_command[-1], IMAGE_ID.removeprefix("sha256:"))
+
+        info = {
+            "host": {
+                "security": {"rootless": True, "seccompEnabled": True},
+                "cgroupManager": "systemd",
+                "cgroupVersion": "v1",
+                "cgroupControllers": ["cpu", "memory", "pids"],
+            }
+        }
+        with patch(
+            "faultweft.sandbox.subprocess.run",
+            return_value=SimpleNamespace(returncode=0, stdout=json.dumps(info)),
+        ) as run_command:
+            verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
+
+        self.assertFalse(verified)
+        run_command.assert_called_once()
+
+    def test_unsupported_platform_fails_closed_without_read_or_process(self) -> None:
+        for platform_name in ("win32", "darwin"):
+            with self.subTest(platform=platform_name):
+                with (
+                    patch("faultweft.sandbox.sys.platform", platform_name),
+                    patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True),
+                    patch("faultweft.sandbox.shutil.which") as find_runtime,
+                    patch("faultweft.sandbox.subprocess.Popen") as process_start,
+                    patch("faultweft.sandbox.subprocess.run") as run_command,
+                    patch("faultweft.sandbox._read_selected_test") as read_test,
+                ):
+                    result = run_untrusted_test(
+                        "missing-test.py",
+                        untrusted_root="missing-root",
+                        image_id=IMAGE_ID,
+                        approved_image_id=IMAGE_ID,
+                        expected_sha256=EMPTY_TEST_SHA256,
+                        approved=True,
+                    )
+
+                self.assertEqual(result.status, "sandbox_unavailable")
+                self.assertFalse(result.started)
+                find_runtime.assert_not_called()
+                process_start.assert_not_called()
+                run_command.assert_not_called()
+                read_test.assert_not_called()
+
+    def test_missing_podman_fails_closed_without_open_or_fallback(self) -> None:
+        with (
+            patch("faultweft.sandbox.sys.platform", "linux"),
+            patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True),
+            patch("faultweft.sandbox.os.getuid", return_value=1000, create=True),
+            patch("faultweft.sandbox.shutil.which", return_value=None),
+            patch("faultweft.sandbox.subprocess.Popen") as process_start,
+            patch("faultweft.sandbox.subprocess.run") as run_command,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+            patch("faultweft.regression_runner.run_trusted_test") as trusted_runner,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+                approved_image_id=IMAGE_ID,
+                expected_sha256=EMPTY_TEST_SHA256,
+                approved=True,
+            )
+
+        self.assertEqual(result.status, "sandbox_unavailable")
+        self.assertFalse(result.started)
+        process_start.assert_not_called()
+        run_command.assert_not_called()
+        read_test.assert_not_called()
+        trusted_runner.assert_not_called()
+
+    def test_container_runtime_does_not_inherit_host_stdin(self) -> None:
+        class _Stream:
+            def read(self, _size: int) -> bytes:
+                return b""
+
+            def close(self) -> None:
+                return None
+
+        class _Process:
+            stdout = _Stream()
+            stderr = _Stream()
+
+            def wait(self, timeout: float) -> int:
+                return 0
+
+        with tempfile.TemporaryDirectory() as stage_name:
+            stage = Path(stage_name)
+            stage_details = stage.stat()
+            with (
+                patch("faultweft.sandbox.subprocess.Popen", return_value=_Process()) as start,
+                patch("faultweft.sandbox._remove_container", return_value=True),
+            ):
+                result = _execute_container(
+                    "podman",
+                    {
+                        "PATH": "",
+                        "FAULTWEFT_PODMAN_HOOKS_DIR": "/tmp/faultweft-empty-hooks",
+                    },
+                    stage,
+                    IMAGE_ID,
+                    timeout_seconds=1,
+                )
+
+        self.assertEqual(result.status, "passed")
+        self.assertIs(start.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        command = start.call_args.args[0]
+        self.assertIn("--hooks-dir=/tmp/faultweft-empty-hooks", command)
+        self.assertEqual(command[2], "run")
+        tmpfs_mounts = [argument for argument in command if argument.startswith("--tmpfs=")]
+        self.assertEqual(len(tmpfs_mounts), 4)
+        self.assertTrue(
+            all(
+                option not in mount
+                for mount in tmpfs_mounts
+                for option in ("uid=", "gid=", "nr_inodes=")
+            )
+        )
+        run_mount = next(mount for mount in tmpfs_mounts if mount.startswith("--tmpfs=/run:"))
+        self.assertIn("mode=0755", run_mount)
+        self.assertIn(f"--env=FAULTWEFT_STAGE_DEVICE={stage_details.st_dev}", command)
+        self.assertIn(f"--env=FAULTWEFT_STAGE_INODE={stage_details.st_ino}", command)
+        self.assertEqual(command[-5], IMAGE_ID.removeprefix("sha256:"))
+
+    def test_runner_error_exposes_safe_reason_without_runtime_output(self) -> None:
+        class _Stream:
+            def __init__(self, content: bytes) -> None:
+                self.content = content
+
+            def read(self, _size: int) -> bytes:
+                content, self.content = self.content, b""
+                return content
+
+            def close(self) -> None:
+                return None
+
+        class _Process:
+            stdout = _Stream(b"")
+            stderr = _Stream(b"synthetic-private-runtime-output")
+
+            def wait(self, timeout: float) -> int:
+                return 125
+
+        with tempfile.TemporaryDirectory() as stage_name:
+            with (
+                patch("faultweft.sandbox.subprocess.Popen", return_value=_Process()),
+                patch("faultweft.sandbox._remove_container", return_value=True),
+            ):
+                result = _execute_container(
+                    "podman",
+                    {
+                        "PATH": "",
+                        "FAULTWEFT_PODMAN_HOOKS_DIR": "/tmp/faultweft-empty-hooks",
+                    },
+                    Path(stage_name),
+                    IMAGE_ID,
+                    timeout_seconds=1,
+                )
+
+        self.assertEqual(result.status, "runner_error")
+        self.assertIn("runtime_exit_125", result.stderr)
+        self.assertIn("runtime_error_unclassified", result.stderr)
+        self.assertNotIn("synthetic-private-runtime-output", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
