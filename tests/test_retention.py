@@ -14,7 +14,10 @@ from unittest.mock import patch
 from faultweft import (
     RetentionError,
     RetentionPolicy,
+    TraceRecorder,
     cleanup_expired_trace_files,
+    trace_to_json,
+    trace_to_jsonl,
 )
 from faultweft.cli import main
 
@@ -25,10 +28,17 @@ class RetentionTests(unittest.TestCase):
         self.addCleanup(self.temp_dir.cleanup)
         self.folder = Path(self.temp_dir.name)
         self.now = datetime(2026, 12, 16, tzinfo=timezone.utc)
+        self.trace = TraceRecorder("retention-test").finish()
 
     def _touch(self, name: str, *, age: timedelta) -> Path:
         path = self.folder / name
-        path.write_text("synthetic trace", encoding="utf-8")
+        if path.suffix.casefold() == ".json":
+            content = trace_to_json(self.trace)
+        elif path.suffix.casefold() == ".jsonl":
+            content = trace_to_jsonl(self.trace)
+        else:
+            content = "synthetic temporary trace file"
+        path.write_text(content, encoding="utf-8")
         timestamp = (self.now - age).timestamp()
         os.utime(path, (timestamp, timestamp))
         return path
@@ -36,6 +46,10 @@ class RetentionTests(unittest.TestCase):
     def test_dry_run_lists_expired_files_without_deleting(self) -> None:
         old_json = self._touch("old.json", age=timedelta(days=3))
         old_jsonl = self._touch("old.jsonl", age=timedelta(days=2))
+        unrelated_json = self.folder / "notes.json"
+        unrelated_json.write_text('{"not":"a FaultWeft trace"}', encoding="utf-8")
+        unrelated_jsonl = self.folder / "notes.jsonl"
+        unrelated_jsonl.write_text("not a JSONL trace\n", encoding="utf-8")
         active = self._touch("active.jsonl", age=timedelta(hours=2))
         unrelated = self._touch("notes.txt", age=timedelta(days=30))
         nested_dir = self.folder / "nested"
@@ -43,6 +57,9 @@ class RetentionTests(unittest.TestCase):
         nested = nested_dir / "nested-old.json"
         nested.write_text("synthetic", encoding="utf-8")
         os.utime(nested, (old_json.stat().st_mtime, old_json.stat().st_mtime))
+        old_timestamp = (self.now - timedelta(days=30)).timestamp()
+        os.utime(unrelated_json, (old_timestamp, old_timestamp))
+        os.utime(unrelated_jsonl, (old_timestamp, old_timestamp))
 
         result = cleanup_expired_trace_files(
             self.folder,
@@ -57,11 +74,20 @@ class RetentionTests(unittest.TestCase):
         self.assertTrue(old_jsonl.exists())
         self.assertTrue(active.exists())
         self.assertTrue(unrelated.exists())
+        self.assertTrue(unrelated_json.exists())
+        self.assertTrue(unrelated_jsonl.exists())
         self.assertTrue(nested.exists())
 
     def test_apply_deletes_only_old_managed_trace_files(self) -> None:
         old_trace = self._touch("old.json", age=timedelta(days=5))
         old_jsonl = self._touch("old.jsonl", age=timedelta(days=5))
+        unrelated_json = self._touch("notes.json", age=timedelta(days=5))
+        unrelated_json.write_text('{"keep":"unrelated"}', encoding="utf-8")
+        unrelated_jsonl = self._touch("notes.jsonl", age=timedelta(days=5))
+        unrelated_jsonl.write_text("keep unrelated data\n", encoding="utf-8")
+        old_timestamp = (self.now - timedelta(days=5)).timestamp()
+        os.utime(unrelated_json, (old_timestamp, old_timestamp))
+        os.utime(unrelated_jsonl, (old_timestamp, old_timestamp))
         old_partial = self._touch(".trace.jsonl.abcd.partial", age=timedelta(days=5))
         old_temp = self._touch(".faultweft-abcd.tmp", age=timedelta(days=5))
         old_test_temp = self._touch(".faultweft-test-abcd.tmp", age=timedelta(days=5))
@@ -87,7 +113,7 @@ class RetentionTests(unittest.TestCase):
         )
         for path in (old_trace, old_jsonl, old_partial, old_temp):
             self.assertFalse(path.exists())
-        for path in (old_test_temp, active, other):
+        for path in (old_test_temp, active, other, unrelated_json, unrelated_jsonl):
             self.assertTrue(path.exists())
 
     def test_symlinks_are_skipped_without_touching_their_targets(self) -> None:

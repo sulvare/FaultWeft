@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import stat
 
+from faultweft.ingest.files import read_trace_file
+
 
 class RetentionError(ValueError):
     """Raised when a retention policy or selected directory is invalid."""
@@ -77,7 +79,8 @@ def cleanup_expired_trace_files(
     try:
         with os.scandir(root) as entries:
             for entry in entries:
-                if not _is_managed_trace_name(entry.name):
+                is_trace = _is_trace_extension(entry.name)
+                if not is_trace and not _is_managed_trace_name(entry.name):
                     continue
                 try:
                     details = (root / entry.name).lstat()
@@ -89,8 +92,15 @@ def cleanup_expired_trace_files(
                     continue
                 if not stat.S_ISREG(details.st_mode):
                     continue
-                if details.st_mtime < cutoff.timestamp():
-                    candidates.append((entry.name, details))
+                if details.st_mtime >= cutoff.timestamp():
+                    continue
+                if is_trace:
+                    try:
+                        read_trace_file(root / entry.name)
+                    except (OSError, ValueError):
+                        # The extension alone does not establish that this is a FaultWeft trace.
+                        continue
+                candidates.append((entry.name, details))
     except OSError:
         raise RetentionError("cannot scan the selected trace directory") from None
 
@@ -167,8 +177,6 @@ def _same_file(left: os.stat_result, right: os.stat_result) -> bool:
 
 def _is_managed_trace_name(name: str) -> bool:
     lowered = name.casefold()
-    if lowered.endswith((".json", ".jsonl")):
-        return True
     if name.startswith(".") and _PARTIAL_TRACE_NAME.fullmatch(name):
         return True
     return (
@@ -176,3 +184,7 @@ def _is_managed_trace_name(name: str) -> bool:
         and not name.startswith(".faultweft-test-")
         and lowered.endswith(".tmp")
     )
+
+
+def _is_trace_extension(name: str) -> bool:
+    return name.casefold().endswith((".json", ".jsonl"))
