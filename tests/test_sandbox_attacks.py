@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import socket
 import sys
@@ -121,7 +122,10 @@ def _safe_result_message(result) -> str:
 
     encoded = result.stderr.partition("(")[2].partition(")")[0].split(",")
     categories = sorted(
-        category for category in set(encoded) if category in SAFE_RUNNER_ERROR_CATEGORIES
+        category
+        for category in set(encoded)
+        if category in SAFE_RUNNER_ERROR_CATEGORIES
+        or re.fullmatch(r"runtime_policy_unexpected_device_[a-z0-9._-]{1,41}_mounts", category)
     )
     message = "status=runner_error"
     if categories:
@@ -157,6 +161,19 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
         )
         self.assertEqual(recorded, "runtime_exit_125\n")
         self.assertNotIn("synthetic-secret", message)
+
+    def test_device_mount_diagnostic_exposes_only_normalized_category(self) -> None:
+        class Result:
+            status = "runner_error"
+            stderr = (
+                "Sandbox status or cleanup could not be verified "
+                "(runtime_policy_unexpected_device_hugepages_mounts,"
+                "runtime_policy_unexpected_device_/secret_mounts)"
+            )
+
+        message = _safe_result_message(Result())
+        self.assertIn("runtime_policy_unexpected_device_hugepages_mounts", message)
+        self.assertNotIn("/secret", message)
 
 
 @unittest.skipUnless(

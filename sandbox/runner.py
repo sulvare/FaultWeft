@@ -6,6 +6,7 @@ import ctypes
 import os
 from pathlib import Path
 import platform
+import re
 import resource
 import signal
 import socket
@@ -206,10 +207,9 @@ def _mountpoint_class(path: str) -> str:
         return "device_root"
     if path.startswith("/dev/"):
         child = path.removeprefix("/dev/").split("/", 1)[0]
-        if child in {"pts", "mqueue", "shm"}:
-            if path == f"/dev/{child}":
-                return f"device_{child}"
-            return f"device_{child}_nested"
+        nested = "" if path == f"/dev/{child}" else "_nested"
+        if re.fullmatch(r"[a-zA-Z0-9._-]{1,32}", child):
+            return f"device_{child}{nested}"
         return "device_other"
     for prefix, category in _MOUNTPOINT_CLASSES:
         if path == prefix or path.startswith(prefix + "/"):
@@ -219,7 +219,14 @@ def _mountpoint_class(path: str) -> str:
 
 def _first_mountpoint_class(paths: set[str]) -> str:
     classes = {_mountpoint_class(path) for path in paths}
-    return next((category for category in _MOUNTPOINT_CLASS_ORDER if category in classes), "other")
+    ordered = [category for category in _MOUNTPOINT_CLASS_ORDER if category != "device_other"]
+    for category in ordered:
+        if category in classes:
+            return category
+    device_classes = sorted(category for category in classes if category.startswith("device_"))
+    if device_classes:
+        return device_classes[0]
+    return "other"
 
 
 def _require_tmpfs(

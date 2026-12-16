@@ -185,6 +185,7 @@ jobs:
           fi
           python - "$diagnostics_file" "$pytest_status" <<'PY'
           import os
+          import re
           import sys
           from pathlib import Path
 
@@ -292,6 +293,10 @@ jobs:
                           category
                           for category in (item.strip() for item in line.split(","))
                           if category in categories
+                          or re.fullmatch(
+                              r"runtime_policy_unexpected_device_[a-z0-9._-]{1,41}_mounts",
+                              category,
+                          )
                       )
           ordered = sorted(observed)
           category_summary = ", ".join(ordered) if ordered else "none reported"

@@ -847,6 +847,12 @@ def _classify_runtime_error(stderr_text: str) -> str:
     policy_prefix = "faultweft sandbox policy check failed:"
     if normalized.lstrip().startswith(policy_prefix):
         policy_error = normalized.lstrip()[len(policy_prefix) :]
+        device_mount = re.search(
+            r"unexpected (device_[a-z0-9._-]{1,41}) mounts are present",
+            policy_error,
+        )
+        if device_mount is not None:
+            return f"runtime_policy_unexpected_{device_mount.group(1)}_mounts"
         for category, policy_markers in _RUNNER_POLICY_ERROR_MARKERS:
             if any(marker in policy_error for marker in policy_markers):
                 return category
