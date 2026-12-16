@@ -6,7 +6,6 @@ import ctypes
 import os
 from pathlib import Path
 import platform
-import re
 import resource
 import signal
 import socket
@@ -22,6 +21,8 @@ EXPECTED_NOFILE = 64
 _ALLOWED_MOUNTPOINTS = {
     "/",
     "/dev",
+    "/dev/full",
+    "/dev/hugepages",
     "/dev/mqueue",
     "/dev/pts",
     "/dev/shm",
@@ -53,6 +54,17 @@ _ALLOWED_MOUNTPOINTS = {
     "/tmp",
     "/var/tmp",
     "/work",
+}
+_DEVICE_MOUNT_CLASSES = {
+    "hugepages": "device_hugepages",
+    "mqueue": "device_mqueue",
+    "pts": "device_pts",
+    "shm": "device_shm",
+}
+_DEVICE_NESTED_MOUNT_CLASSES = {
+    "mqueue": "device_mqueue_nested",
+    "pts": "device_pts_nested",
+    "shm": "device_shm_nested",
 }
 _MOUNTPOINT_CLASSES = (
     ("/proc", "procfs"),
@@ -102,6 +114,7 @@ _MOUNTPOINT_CLASS_ORDER = (
     "device_mqueue_nested",
     "device_shm",
     "device_shm_nested",
+    "device_hugepages",
     "device_other",
     "device",
     "config",
@@ -206,10 +219,12 @@ def _mountpoint_class(path: str) -> str:
     if path == "/dev":
         return "device_root"
     if path.startswith("/dev/"):
-        child = path.removeprefix("/dev/").split("/", 1)[0]
-        nested = "" if path == f"/dev/{child}" else "_nested"
-        if re.fullmatch(r"[a-zA-Z0-9._-]{1,32}", child):
-            return f"device_{child}{nested}"
+        parts = path.removeprefix("/dev/").split("/")
+        child = parts[0]
+        if len(parts) == 1 and child in _DEVICE_MOUNT_CLASSES:
+            return _DEVICE_MOUNT_CLASSES[child]
+        if len(parts) == 2 and child in _DEVICE_NESTED_MOUNT_CLASSES:
+            return _DEVICE_NESTED_MOUNT_CLASSES[child]
         return "device_other"
     for prefix, category in _MOUNTPOINT_CLASSES:
         if path == prefix or path.startswith(prefix + "/"):
@@ -261,6 +276,24 @@ def _empty_readonly_tmpfs_error(
     return None
 
 
+def _is_readonly_empty_tmpfs(
+    mount: tuple[set[str], str, dict[str, str]], *, directory_empty: bool
+) -> bool:
+    options, filesystem, _ = mount
+    return filesystem == "tmpfs" and "ro" in options and "rw" not in options and directory_empty
+
+
+def _hugepages_mask_is_verified(
+    mount: tuple[set[str], str, dict[str, str]] | None,
+    *,
+    path_exists: bool,
+    directory_empty: bool = False,
+) -> bool:
+    if mount is None:
+        return not path_exists
+    return path_exists and _is_readonly_empty_tmpfs(mount, directory_empty=directory_empty)
+
+
 def _verify_policy() -> None:
     if platform.machine().lower() not in {"x86_64", "amd64"}:
         raise RuntimeError("sandbox backend is only verified on x86_64")
@@ -284,6 +317,33 @@ def _verify_policy() -> None:
         mask_error = _empty_readonly_tmpfs_error(sysfs_dev_block_mask)
         if mask_error is not None:
             raise RuntimeError(f"unexpected sysfs_dev_block_root_{mask_error} mounts are present")
+    full_device = Path("/dev/full")
+    if full_device.exists():
+        full_stat = full_device.stat()
+        if not stat.S_ISCHR(full_stat.st_mode) or (
+            os.major(full_stat.st_rdev),
+            os.minor(full_stat.st_rdev),
+        ) != (1, 3):
+            raise RuntimeError("unexpected device_full mount is present")
+    hugepages_path = Path("/dev/hugepages")
+    hugepages_mount = mounts.get("/dev/hugepages")
+    hugepages_exists = os.path.lexists(hugepages_path)
+    if hugepages_mount is not None and hugepages_exists:
+        try:
+            hugepages_stat = os.lstat(hugepages_path)
+            hugepages_empty = stat.S_ISDIR(hugepages_stat.st_mode) and (
+                next(hugepages_path.iterdir(), None) is None
+            )
+        except OSError:
+            hugepages_empty = False
+    else:
+        hugepages_empty = False
+    if not _hugepages_mask_is_verified(
+        hugepages_mount,
+        path_exists=hugepages_exists,
+        directory_empty=hugepages_empty,
+    ):
+        raise RuntimeError("unexpected device_hugepages mount is present")
     unexpected_mountpoints = set(mounts) - _ALLOWED_MOUNTPOINTS
     if unexpected_mountpoints:
         if "/etc/hosts" in unexpected_mountpoints:

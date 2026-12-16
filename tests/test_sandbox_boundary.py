@@ -36,6 +36,8 @@ if sys.platform == "linux":
         _first_mountpoint_class,
         _is_empty_readonly_tmpfs,
         _empty_readonly_tmpfs_error,
+        _hugepages_mask_is_verified,
+        _is_readonly_empty_tmpfs,
         _parse_mountinfo,
         _mountpoint_class,
     )
@@ -82,8 +84,10 @@ class MountpointClassificationTests(unittest.TestCase):
             "/dev/mqueue": "device_mqueue",
             "/dev/shm": "device_shm",
             "/dev/hugepages": "device_hugepages",
-            "/dev/console": "device_console",
-            "/dev/custom": "device_custom",
+            "/dev/console": "device_other",
+            "/dev/custom": "device_other",
+            "/dev/customer-token": "device_other",
+            "/dev/pts/ptmx/extra": "device_other",
             "/etc/custom": "config",
             "/run/custom": "runtime",
             "/opt/custom": "image",
@@ -107,6 +111,23 @@ class MountpointClassificationTests(unittest.TestCase):
         )
         self.assertEqual(_empty_readonly_tmpfs_error(({"rw"}, "tmpfs", {"size": "0k"})), "flags")
         self.assertEqual(_empty_readonly_tmpfs_error(({"ro"}, "tmpfs", {"size": "1k"})), "size")
+
+    def test_only_readonly_empty_tmpfs_is_accepted_for_masked_hugepages(self) -> None:
+        mount = ({"ro"}, "tmpfs", {"size": "1m"})
+        self.assertTrue(_is_readonly_empty_tmpfs(mount, directory_empty=True))
+        self.assertFalse(_is_readonly_empty_tmpfs(mount, directory_empty=False))
+        self.assertFalse(_is_readonly_empty_tmpfs(({"rw"}, "tmpfs", {}), directory_empty=True))
+        self.assertFalse(_is_readonly_empty_tmpfs(({"ro"}, "hugetlbfs", {}), directory_empty=True))
+
+    def test_hugepages_mask_must_be_observable(self) -> None:
+        mount = ({"ro"}, "tmpfs", {"size": "1m"})
+        self.assertTrue(_hugepages_mask_is_verified(None, path_exists=False))
+        self.assertFalse(_hugepages_mask_is_verified(None, path_exists=True))
+        self.assertTrue(_hugepages_mask_is_verified(mount, path_exists=True, directory_empty=True))
+        self.assertFalse(
+            _hugepages_mask_is_verified(mount, path_exists=False, directory_empty=True)
+        )
+        self.assertFalse(_hugepages_mask_is_verified(mount, path_exists=True))
 
     def test_mountinfo_keeps_mount_flags_separate_from_superblock_flags(self) -> None:
         mountinfo = (
@@ -199,6 +220,9 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ),
             "FaultWeft sandbox policy check failed: unexpected device_hugepages mounts are present": (
                 "runtime_policy_unexpected_device_hugepages_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected device_customer-token mounts are present": (
+                "runtime_policy_unexpected_device_other_mounts"
             ),
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"
@@ -608,6 +632,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         self.assertIs(start.call_args.kwargs["stdin"], subprocess.DEVNULL)
         command = start.call_args.args[0]
         self.assertIn("--hooks-dir=/tmp/faultweft-empty-hooks", command)
+        self.assertIn("--security-opt=mask=/dev/full:/dev/hugepages", command)
         self.assertEqual(command[2], "run")
         tmpfs_mounts = [argument for argument in command if argument.startswith("--tmpfs=")]
         self.assertEqual(len(tmpfs_mounts), 4)

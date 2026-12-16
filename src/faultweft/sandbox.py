@@ -206,6 +206,10 @@ _RUNNER_POLICY_ERROR_MARKERS = (
         ("unexpected device_shm_nested mounts are present",),
     ),
     (
+        "runtime_policy_unexpected_device_hugepages_mounts",
+        ("unexpected device_hugepages mounts are present",),
+    ),
+    (
         "runtime_policy_unexpected_device_other_mounts",
         ("unexpected device_other mounts are present",),
     ),
@@ -240,6 +244,19 @@ _RUNNER_POLICY_ERROR_MARKERS = (
     ),
     ("runtime_policy_landlock_unsupported", ("landlock abi 3 or newer is required",)),
     ("runtime_policy_child_cleanup_failed", ("could not terminate test child processes",)),
+)
+_SAFE_DEVICE_MOUNT_CLASSES = frozenset(
+    {
+        "device_root",
+        "device_pts",
+        "device_pts_nested",
+        "device_mqueue",
+        "device_mqueue_nested",
+        "device_shm",
+        "device_shm_nested",
+        "device_hugepages",
+        "device_other",
+    }
 )
 # Keep the public API closed until the real Linux attack job is green.
 SANDBOX_BACKEND_VERIFIED = False
@@ -721,6 +738,7 @@ def _execute_container(
         "--user=65534:65534",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
+        "--security-opt=mask=/dev/full:/dev/hugepages",
         "--pids-limit=32",
         "--cgroup-conf=memory.swap.max=0",
         "--memory=256m",
@@ -852,7 +870,10 @@ def _classify_runtime_error(stderr_text: str) -> str:
             policy_error,
         )
         if device_mount is not None:
-            return f"runtime_policy_unexpected_{device_mount.group(1)}_mounts"
+            device_class = device_mount.group(1)
+            if device_class in _SAFE_DEVICE_MOUNT_CLASSES:
+                return f"runtime_policy_unexpected_{device_class}_mounts"
+            return "runtime_policy_unexpected_device_other_mounts"
         for category, policy_markers in _RUNNER_POLICY_ERROR_MARKERS:
             if any(marker in policy_error for marker in policy_markers):
                 return category

@@ -2,13 +2,19 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
-## 2026-12-17 — macOS CLI подтверждён; проверка sandbox продолжается
+## 2026-12-17 — sandbox и подготовка релиза
+
+- Закрыты два замечания повторного security review: `/dev/hugepages` не проходит без наблюдаемого безопасного состояния; неизвестные имена `/dev/*` сводятся к фиксированной диагностике. Новые boundary-тесты и конечный CI allowlist добавлены. `SANDBOX_BACKEND_VERIFIED` остаётся `False`.
+- Локально: pytest — 376 passed, 24 skipped, 168 subtests; Ruff lint/format, mypy для `src` и Linux runner, compileall и `git diff --check` прошли. Windows-прогон не заменяет Linux Podman attack CI.
+- Локально собраны wheel и sdist версии 0.1.0; проверены SHA-256, чистая установка обоих архивов, CLI `--help` и Apache-2.0 metadata. GitHub Release ещё не создавался; релизный workflow ожидает проверки в Actions.
+- Добавлены `docs/USER_GUIDE.md`, `CHANGELOG.md`, issue/PR-шаблоны и tag-triggered release workflow.
+- Linux CI для новой проверки ожидается после push. Provenance sandbox-образа не закрыт: private GitHub attestations требуют Enterprise Cloud; публичная Sigstore запись раскрыла бы identity репозитория. Приватность репозитория не менялась.
+- Остаются зелёный Linux attack CI, проверка доверенного происхождения образа и финальное security review; до них sandbox остаётся заблокирован. Защита `main` и публичный релиз блокируются текущей private-видимостью/планом GitHub; публичность или платный план не менялись.
+
+## 2026-12-17 — предыдущая проверка macOS CLI
 
 - GitHub Actions run [#49914581519](https://github.com/sulvare/FaultWeft/actions/runs/49914581519) для `main` прошёл Linux Python 3.11/3.12 и CLI на Windows/macOS. Это подтверждает CLI, но не sandbox на macOS: backend намеренно Linux-only.
-- В отдельной рабочей ветке собран экспериментальный rootless Podman backend и Linux attack suite; `SANDBOX_BACKEND_VERIFIED` оставлен `False`. Исправлены локально проверяемые ошибки классификации mount и чтение пустой read-only tmpfs `/sys/dev/block`; временные исходники тестов теперь находятся в закрытом каталоге.
-- Linux CI run [#49924917379](https://github.com/sulvare/FaultWeft/actions/runs/49924917379) подтвердил блокировку hostile OCI hook, но attack suite упал на `/sys/dev/block`. Run [#49926830052](https://github.com/sulvare/FaultWeft/actions/runs/49926830052) выявил и помог исправить смешение read-only mount flags с writable superblock flags. Run [#49927628829](https://github.com/sulvare/FaultWeft/actions/runs/49927628829) прошёл эту проверку и дошёл до неизвестного mount в `/dev`; добавлена безопасная детализация по нормализованному имени mount-компонента. Следующий Linux CI run ожидается.
-- Локально: после уточнения категорий `pytest` — 375 passed, 21 skipped, 166 subtests; Ruff lint/format и mypy прошли. Linux Podman attack suite локально не запускался.
-- Остаются: сделать Linux attack CI зелёным, подтвердить источник доверенного sandbox-образа и пройти отдельное security review. До этого запуск недоверенных тестов остаётся заблокирован.
+- Linux CI runs [#49924917379](https://github.com/sulvare/FaultWeft/actions/runs/49924917379), [#49926830052](https://github.com/sulvare/FaultWeft/actions/runs/49926830052), [#49927628829](https://github.com/sulvare/FaultWeft/actions/runs/49927628829) и [#49929753433](https://github.com/sulvare/FaultWeft/actions/runs/49929753433) использованы для последовательного уточнения mount policy; последний выявил `/dev/hugepages` и `/dev/full`.
 ## 2026-12-17 — Этапы 10, 11 и 13 перенесены в main
 
 - Добавлен Apache-2.0 мини-корпус из четырёх синтетических трасс для трёх детерминированных правил. Evaluator считает TP/FP/FN и precision/recall по case_id, rule_id и step_index; результат 1.0 проверяет только соответствие этой синтетической разметке.
