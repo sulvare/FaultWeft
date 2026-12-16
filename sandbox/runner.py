@@ -146,8 +146,10 @@ def _verify_policy() -> None:
         key, separator, value = line.partition(":")
         if separator:
             status_fields[key] = value.strip()
-    if status_fields.get("NoNewPrivs") != "1" or status_fields.get("Seccomp") != "2":
-        raise RuntimeError("kernel privilege or syscall filter is missing")
+    if status_fields.get("NoNewPrivs") != "1":
+        raise RuntimeError("no-new-privileges setting is missing")
+    if status_fields.get("Seccomp") != "2":
+        raise RuntimeError("seccomp syscall filter is missing")
     if int(status_fields.get("CapEff", "-1"), 16) != 0:
         raise RuntimeError("container still has effective capabilities")
 

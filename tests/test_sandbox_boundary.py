@@ -64,6 +64,27 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             "Error: mounting tmpfs to /root/overlay/merged/run: failed": "runtime_mount_tmpfs_run_failed",
             "Error: mounting tmpfs: failed": "runtime_mount_tmpfs_setup_failed",
             "Error: bind mount setup failed": "runtime_mount_bind_setup_failed",
+            "FaultWeft sandbox policy check failed: tmpfs mount flags are missing": (
+                "runtime_policy_tmpfs_flags_missing"
+            ),
+            "FaultWeft sandbox policy check failed: tmpfs size limit is missing; synthetic-secret": (
+                "runtime_policy_tmpfs_size_missing"
+            ),
+            "FaultWeft sandbox policy check failed: Landlock ABI 3 or newer is required": (
+                "runtime_policy_landlock_unsupported"
+            ),
+            "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
+                "runtime_policy_no_new_privileges_missing"
+            ),
+            "FaultWeft sandbox policy check failed: seccomp syscall filter is missing": (
+                "runtime_policy_seccomp_missing"
+            ),
+            "FaultWeft sandbox policy check failed: unknown private detail; synthetic-secret": (
+                "runtime_policy_error_unclassified"
+            ),
+            "child output: FaultWeft sandbox policy check failed: tmpfs size limit is missing": (
+                "runtime_error_unclassified"
+            ),
             "Error: opaque private detail": "runtime_error_unclassified",
         }
         for runtime_output, expected in cases.items():

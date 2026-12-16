@@ -98,6 +98,43 @@ _RUNTIME_MOUNT_TARGETS = (
     ("runtime_mount_sys_failed", "/sys"),
     ("runtime_mount_dev_failed", "/dev"),
 )
+_RUNNER_POLICY_ERROR_MARKERS = (
+    ("runtime_policy_architecture_unsupported", ("only verified on x86_64",)),
+    (
+        "runtime_policy_identity_invalid",
+        ("container user is not the configured unprivileged user",),
+    ),
+    ("runtime_policy_no_new_privileges_missing", ("no-new-privileges setting is missing",)),
+    ("runtime_policy_seccomp_missing", ("seccomp syscall filter is missing",)),
+    ("runtime_policy_capabilities_present", ("container still has effective capabilities",)),
+    ("runtime_policy_unexpected_mounts", ("unexpected container mounts:",)),
+    ("runtime_policy_rootfs_writable", ("container root filesystem is writable",)),
+    ("runtime_policy_stage_writable", ("staged test files are writable",)),
+    ("runtime_policy_stage_identity_missing", ("expected stage identity is missing",)),
+    ("runtime_policy_stage_source_mismatch", ("staging mount source does not match this run",)),
+    ("runtime_policy_hosts_mounted", ("host name data is mounted in the container",)),
+    ("runtime_policy_image_volume_mounted", ("image-declared volume is mounted in the container",)),
+    (
+        "runtime_policy_resolver_invalid",
+        ("resolver data is not the expected empty read-only file",),
+    ),
+    ("runtime_policy_tmpfs_flags_missing", ("tmpfs mount flags are missing",)),
+    ("runtime_policy_tmpfs_size_missing", ("tmpfs size limit is missing",)),
+    ("runtime_policy_memory_limit_missing", ("memory limit is not effective",)),
+    ("runtime_policy_swap_enabled", ("swap is not disabled",)),
+    ("runtime_policy_pids_limit_missing", ("process limit is not effective",)),
+    ("runtime_policy_cpu_limit_missing", ("cpu quota is not effective",)),
+    ("runtime_policy_nofile_limit_missing", ("file descriptor limit is not effective",)),
+    ("runtime_policy_network_interface_present", ("unexpected network interface is present",)),
+    ("runtime_policy_network_route_present", ("non-loopback network route is present",)),
+    ("runtime_policy_rootfs_not_readonly", ("root filesystem is not read-only",)),
+    (
+        "runtime_policy_landlock_thread_order",
+        ("landlock must be applied before additional threads start",),
+    ),
+    ("runtime_policy_landlock_unsupported", ("landlock abi 3 or newer is required",)),
+    ("runtime_policy_child_cleanup_failed", ("could not terminate test child processes",)),
+)
 # Keep the public API closed until the real Linux attack job is green.
 SANDBOX_BACKEND_VERIFIED = False
 _LOCKED_CONTAINERS_CONFIG = """\
@@ -687,11 +724,18 @@ def _execute_container(
 def _classify_runtime_error(stderr_text: str) -> str:
     """Map runtime output to one fixed category without returning its contents."""
     normalized = stderr_text.casefold()
+    policy_prefix = "faultweft sandbox policy check failed:"
+    if normalized.lstrip().startswith(policy_prefix):
+        policy_error = normalized.lstrip()[len(policy_prefix) :]
+        for category, policy_markers in _RUNNER_POLICY_ERROR_MARKERS:
+            if any(marker in policy_error for marker in policy_markers):
+                return category
+        return "runtime_policy_error_unclassified"
     deferred_categories = {"runtime_storage_setup_failed", "runtime_mount_setup_failed"}
-    for category, markers in _RUNTIME_ERROR_MARKERS:
+    for category, runtime_markers in _RUNTIME_ERROR_MARKERS:
         if category in deferred_categories:
             continue
-        if any(marker in normalized for marker in markers):
+        if any(marker in normalized for marker in runtime_markers):
             return category
     if "mount" in normalized:
         for target_category, target in _RUNTIME_MOUNT_TARGETS:
@@ -702,8 +746,10 @@ def _classify_runtime_error(stderr_text: str) -> str:
             return "runtime_mount_tmpfs_setup_failed"
         if "bind mount" in normalized or "volume" in normalized:
             return "runtime_mount_bind_setup_failed"
-    for category, markers in _RUNTIME_ERROR_MARKERS:
-        if category in deferred_categories and any(marker in normalized for marker in markers):
+    for category, runtime_markers in _RUNTIME_ERROR_MARKERS:
+        if category in deferred_categories and any(
+            marker in normalized for marker in runtime_markers
+        ):
             return category
     return "runtime_error_unclassified"
 
