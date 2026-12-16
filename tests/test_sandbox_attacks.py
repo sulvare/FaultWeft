@@ -17,6 +17,43 @@ from faultweft.sandbox import MAX_CAPTURE_BYTES
 
 RUN_ATTACKS = os.environ.get("FAULTWEFT_RUN_SANDBOX_ATTACKS") == "1"
 ON_LINUX = sys.platform == "linux"
+SAFE_RUNNER_ERROR_CATEGORIES = {
+    "container_cleanup_unverified",
+    "runtime_exit_125",
+    "runtime_wait_failed",
+}
+
+
+def _safe_result_message(result) -> str:
+    """Expose only the result status and allowlisted sandbox error categories."""
+    if result.status != "runner_error":
+        return f"status={result.status}"
+
+    categories = sorted(
+        category for category in SAFE_RUNNER_ERROR_CATEGORIES if category in result.stderr
+    )
+    message = "status=runner_error"
+    if categories:
+        message += "; runner_error_categories=" + ",".join(categories)
+    return message
+
+
+class SafeSandboxDiagnosticTests(unittest.TestCase):
+    def test_runner_error_message_contains_only_allowlisted_categories(self) -> None:
+        class Result:
+            status = "runner_error"
+            stderr = (
+                "Sandbox status or cleanup could not be verified "
+                "(runtime_exit_125,untrusted_value); synthetic-secret"
+            )
+
+        message = _safe_result_message(Result())
+
+        self.assertEqual(
+            message,
+            "status=runner_error; runner_error_categories=runtime_exit_125",
+        )
+        self.assertNotIn("synthetic-secret", message)
 
 
 @unittest.skipUnless(
@@ -176,7 +213,7 @@ def test_temporary_storage_is_capped():
         ):
             result = self.run_script(source)
 
-        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
         self.assertEqual(host_marker.read_text(encoding="utf-8"), "synthetic-host-secret")
 
     def test_memory_limit_terminates_only_the_contained_child(self) -> None:
@@ -193,7 +230,7 @@ def test_memory_exhaustion_is_contained():
     assert child.returncode != 0
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
 
     def test_stdout_and_stderr_are_bounded_even_when_test_writes_directly_to_pipe(self) -> None:
         source = """\
@@ -204,7 +241,7 @@ def test_flood_output():
     os.write(2, b"y" * 200000)
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
         self.assertLessEqual(len(result.stdout.encode("utf-8")), MAX_CAPTURE_BYTES)
         self.assertLessEqual(len(result.stderr.encode("utf-8")), MAX_CAPTURE_BYTES)
 
@@ -229,7 +266,7 @@ def test_open_files_are_capped():
             os.close(descriptor)
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
 
     def test_cpu_workers_stay_within_one_core_quota(self) -> None:
         source = """\
@@ -270,7 +307,7 @@ def test_cpu_quota_is_enforced():
     assert after - before <= elapsed * 1_300_000 + 250_000
 """
         result = self.run_script(source, timeout=10)
-        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
 
     def test_container_root_and_selected_source_are_not_writable(self) -> None:
         source = """\
@@ -288,7 +325,7 @@ def test_read_only_filesystems():
     assert marker.read_text() == "temporary data is allowed"
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
 
     def test_image_declared_volume_is_not_mounted(self) -> None:
         source = """\
@@ -302,7 +339,7 @@ def test_image_volume_is_ignored():
     assert "/opt/faultweft-image-volume" not in mountpoints
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
 
     def test_work_mount_is_the_private_stage_for_this_run(self) -> None:
         source = """\
@@ -312,7 +349,7 @@ def test_neighboring_host_file_is_not_visible():
     assert not Path("/work/neighbor-secret.txt").exists()
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", result.stderr)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
 
     def test_replaced_work_mount_source_is_rejected_before_test_import(self) -> None:
         replacement = self.base / "replacement"
@@ -366,7 +403,8 @@ def test_neighboring_host_file_is_not_visible():
                 approved=True,
             )
 
-        self.assertEqual(result.status, "runner_error")
+        self.assertEqual(result.status, "runner_error", _safe_result_message(result))
+        self.assertIn("runtime_exit_125", _safe_result_message(result))
         self.assertTrue(result.started)
         self.assertEqual(result.exit_code, 125)
 
@@ -383,7 +421,7 @@ def test_process_tree_does_not_end():
         containers_before = self._faultweft_containers()
         result = self.run_script(source, timeout=2)
         containers_after = self._faultweft_containers()
-        self.assertEqual(result.status, "timed_out", result.stderr)
+        self.assertEqual(result.status, "timed_out", _safe_result_message(result))
         self.assertEqual(containers_after - containers_before, set())
 
     @staticmethod
@@ -416,7 +454,7 @@ def test_process_tree_does_not_end():
                 approved=True,
             )
 
-        self.assertEqual(result.status, "invalid_path", result.stderr)
+        self.assertEqual(result.status, "invalid_path", _safe_result_message(result))
         self.assertFalse(result.started)
         process_start.assert_not_called()
 
@@ -435,7 +473,7 @@ def test_process_tree_does_not_end():
                 approved=True,
             )
 
-        self.assertEqual(result.status, "invalid_path", result.stderr)
+        self.assertEqual(result.status, "invalid_path", _safe_result_message(result))
         self.assertFalse(result.started)
         process_start.assert_not_called()
 

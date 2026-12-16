@@ -163,7 +163,52 @@ jobs:
           JSON
 
       - name: Run Linux sandbox boundary and attack tests
-        run: python -m pytest tests/test_sandbox_boundary.py tests/test_sandbox_attacks.py -q -o addopts=''
+        run: |
+          set +e
+          python -m pytest tests/test_sandbox_boundary.py tests/test_sandbox_attacks.py -q -o addopts='' \
+            > "$RUNNER_TEMP/sandbox-attack-pytest.log" 2>&1
+          pytest_status=$?
+          set -e
+          python - "$RUNNER_TEMP/sandbox-attack-pytest.log" <<'PY'
+          import collections
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          categories = {
+              "container_cleanup_unverified",
+              "runtime_exit_125",
+              "runtime_wait_failed",
+          }
+          allowed = "|".join(re.escape(category) for category in sorted(categories))
+          pattern = re.compile(
+              rf"runner_error_categories=({allowed}(?:,{allowed})*)"
+          )
+          counts = collections.Counter()
+          log = Path(sys.argv[1])
+          if log.is_file():
+              with log.open(encoding="utf-8", errors="replace") as stream:
+                  for line in stream:
+                      for match in pattern.finditer(line):
+                          counts.update(match.group(1).split(","))
+          observed = sorted(counts)
+          category_summary = (
+              ", ".join(f"{category} ({counts[category]})" for category in observed)
+              if observed
+              else "none reported"
+          )
+          summary = (
+              "### Linux sandbox attack diagnostics\n"
+              f"- Safe runner error categories (occurrences): {category_summary}\n"
+          )
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
+              stream.write(summary)
+          print(summary, end="")
+          for category in observed:
+              print(f"::error title=Linux sandbox runner::{category}")
+          PY
+          exit "$pytest_status"
 
       - name: Confirm the hostile hook was never executed
         if: always()
