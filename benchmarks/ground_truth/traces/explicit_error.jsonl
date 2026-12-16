@@ -1,0 +1,2 @@
+{"record_type":"trace","run_id":"gt-error-run","schema_version":2}
+{"correlation_id":null,"event_id":"gt-error-event","kind":"error","payload":{"message":"Synthetic controlled failure."},"record_type":"event","run_id":"gt-error-run","step_index":0,"timestamp":"2026-01-01T00:00:00+00:00"}

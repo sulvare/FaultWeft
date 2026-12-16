@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from faultweft import AgentEvent, EventKind, Trace, trace_to_json, trace_to_jsonl
+from faultweft import AgentEvent, EventKind, Trace, analyze_trace, trace_to_json, trace_to_jsonl
 from faultweft.cli import main
 
 
@@ -295,6 +295,84 @@ class CliReportingTests(unittest.TestCase):
         self.assertTrue(finding["detector_version"])
         self.assertNotIn("test-secret", stdout)
         self.assertNotIn("private diagnostic", stdout)
+
+    def test_analyze_does_not_infer_answer_truth_from_natural_language(self) -> None:
+        timestamp = datetime(2026, 12, 16, tzinfo=timezone.utc)
+        answer_text = "Synthetic answer text: FLORP-42."
+        natural_language_trace = Trace(
+            run_id="semantic-scope-run",
+            events=(
+                AgentEvent(
+                    "semantic-scope-run",
+                    0,
+                    EventKind.AGENT_MESSAGE,
+                    timestamp,
+                    {"text": answer_text},
+                ),
+                AgentEvent(
+                    "semantic-scope-run",
+                    1,
+                    EventKind.RUN_FINISHED,
+                    timestamp,
+                    {"message": answer_text},
+                ),
+            ),
+        )
+
+        self.assertEqual(analyze_trace(natural_language_trace), ())
+
+        path = self.write_trace(natural_language_trace, "natural-language-only.json")
+        code, stdout, stderr = self.run_cli("analyze", str(path), "--format", "json")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        self.assertEqual(json.loads(stdout), {"finding_count": 0, "findings": []})
+        self.assertNotIn(answer_text, stdout)
+
+        trace_with_explicit_marker = Trace(
+            run_id="trace-evidence-run",
+            events=(
+                AgentEvent(
+                    "trace-evidence-run",
+                    0,
+                    EventKind.AGENT_MESSAGE,
+                    timestamp,
+                    {"text": answer_text},
+                ),
+                AgentEvent(
+                    "trace-evidence-run",
+                    1,
+                    EventKind.ERROR,
+                    timestamp,
+                    {"message": "Synthetic error marker."},
+                ),
+                AgentEvent(
+                    "trace-evidence-run",
+                    2,
+                    EventKind.RUN_FINISHED,
+                    timestamp,
+                    {"message": answer_text},
+                ),
+            ),
+        )
+        findings = analyze_trace(trace_with_explicit_marker)
+
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].rule_id, "explicit-error-event")
+        self.assertTrue(findings[0].deterministic)
+        self.assertEqual([item.step_index for item in findings[0].evidence], [1])
+        self.assertNotIn(answer_text, repr(findings[0]))
+
+        marker_path = self.write_trace(trace_with_explicit_marker, "trace-marker.json")
+        code, stdout, stderr = self.run_cli("analyze", str(marker_path), "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        result = json.loads(stdout)
+        self.assertEqual(result["finding_count"], 1)
+        finding = result["findings"][0]
+        self.assertEqual(finding["rule_id"], "explicit-error-event")
+        self.assertEqual(finding["evidence"][0]["step_index"], 1)
+        self.assertNotIn(answer_text, stdout)
 
     def test_invalid_custom_analyzer_option_uses_json_exit_code_64(self) -> None:
         path = self.write_trace(make_trace())

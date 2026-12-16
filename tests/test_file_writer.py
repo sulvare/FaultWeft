@@ -1,17 +1,28 @@
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+from threading import Barrier
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from faultweft import AgentEvent, EventKind, RedactionPolicy, Trace, write_trace_file
+from faultweft import (
+    DEFAULT_MAX_TRACE_BYTES,
+    MAX_TRACE_EVENTS,
+    AgentEvent,
+    EventKind,
+    RedactionPolicy,
+    Trace,
+    redact_trace,
+    write_trace_file,
+)
 from faultweft.ingest._file_reader import TraceFileError
 from faultweft.ingest.files import read_trace_file
 from faultweft.ingest.jsonl import trace_to_jsonl
 
 
-def make_trace() -> Trace:
+def make_trace(safe_value: str = "kept") -> Trace:
     return Trace(
         run_id="writer-run",
         events=(
@@ -20,9 +31,31 @@ def make_trace() -> Trace:
                 step_index=0,
                 kind=EventKind.TOOL_CALL,
                 timestamp=datetime(2026, 12, 13, tzinfo=timezone.utc),
-                payload={"api_key": "do-not-save", "safe": "kept"},
+                payload={"api_key": "do-not-save", "safe": safe_value},
             ),
         ),
+    )
+
+
+def make_max_event_trace() -> Trace:
+    events = tuple(
+        AgentEvent(
+            run_id="max-run",
+            step_index=index,
+            kind=EventKind.TOOL_CALL,
+            timestamp=datetime(2026, 12, 13, tzinfo=timezone.utc),
+            payload={"index": index},
+            event_id=f"event-{index}",
+            source="synthetic-" + "x" * 640,
+            parent_event_id=f"event-{index - 1}" if index else None,
+        )
+        for index in range(MAX_TRACE_EVENTS)
+    )
+    return Trace(
+        run_id="max-run",
+        events=events,
+        trace_id="max-trace",
+        created_at=datetime(2026, 12, 13, tzinfo=timezone.utc),
     )
 
 
@@ -83,6 +116,69 @@ class FileWriterTests(unittest.TestCase):
 
         self.assertFalse(path.exists())
         self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_max_event_count_jsonl_round_trip_preserves_integrity(self) -> None:
+        path = self.folder / "max-trace.jsonl"
+        trace = make_max_event_trace()
+
+        byte_count = write_trace_file(trace, path)
+
+        self.assertEqual(byte_count, path.stat().st_size)
+        self.assertGreater(byte_count, 8 * 1024 * 1024)
+        self.assertLessEqual(byte_count, DEFAULT_MAX_TRACE_BYTES)
+        with path.open("rb") as stream:
+            self.assertEqual(sum(1 for _ in stream), MAX_TRACE_EVENTS)
+        self.assertEqual(read_trace_file(path), redact_trace(trace))
+
+    def test_concurrent_writers_to_same_path_publish_one_complete_trace(self) -> None:
+        path = self.folder / "shared.jsonl"
+        traces = (make_trace("writer-one"), make_trace("writer-two"))
+        barrier = Barrier(len(traces))
+
+        def write_after_barrier(trace: Trace) -> tuple[str, int | str]:
+            barrier.wait(timeout=10)
+            try:
+                return "written", write_trace_file(trace, path)
+            except TraceFileError as exc:
+                return "rejected", str(exc)
+
+        with ThreadPoolExecutor(max_workers=len(traces)) as executor:
+            futures = [executor.submit(write_after_barrier, trace) for trace in traces]
+            outcomes = [future.result(timeout=20) for future in futures]
+
+        self.assertCountEqual([outcome[0] for outcome in outcomes], ["written", "rejected"])
+        self.assertEqual(
+            [message for status, message in outcomes if status == "rejected"],
+            ["output file already exists"],
+        )
+        self.assertIn(read_trace_file(path), [redact_trace(trace) for trace in traces])
+        self.assertEqual({item.name for item in self.folder.iterdir()}, {path.name})
+
+    def test_concurrent_writers_to_different_paths_both_publish(self) -> None:
+        traces = (make_trace("writer-one"), make_trace("writer-two"))
+        paths = (self.folder / "one.jsonl", self.folder / "two.jsonl")
+        barrier = Barrier(len(traces))
+
+        def write_after_barrier(trace: Trace, path: Path) -> int:
+            barrier.wait(timeout=10)
+            return write_trace_file(trace, path)
+
+        with ThreadPoolExecutor(max_workers=len(traces)) as executor:
+            futures = [
+                executor.submit(write_after_barrier, trace, path)
+                for trace, path in zip(traces, paths, strict=True)
+            ]
+            byte_counts = [future.result(timeout=20) for future in futures]
+
+        self.assertEqual(byte_counts, [path.stat().st_size for path in paths])
+        self.assertEqual(
+            [read_trace_file(path) for path in paths],
+            [redact_trace(trace) for trace in traces],
+        )
+        self.assertEqual(
+            {path.name for path in self.folder.iterdir()},
+            {path.name for path in paths},
+        )
 
     def test_existing_file_is_not_overwritten(self) -> None:
         path = self.folder / "trace.json"
