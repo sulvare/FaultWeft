@@ -29,7 +29,7 @@ FaultWeft is being built around a small feedback loop:
 
 ## Current scope
 
-The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. `TraceReplay` can return a matching recorded tool result from memory without invoking the tool. Persist only when you explicitly call `write_trace_file`; it writes a new JSON/JSONL file and redacts known sensitive field names in event payloads and trace metadata. The core writes version 3 and reads versions 1, 2, and 3. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, and previews pytest skeletons for supported structural invariants.
+The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names in event payloads and trace metadata and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `"1.0"` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, reports supported failure signals, checks explicitly declared tool and argument constraints, compares replay behavior between two traces, previews pytest skeletons for supported structural invariants, and can run one explicitly approved trusted local test.
 
 ```python
 from faultweft import EventKind, TraceRecorder, write_trace_file
@@ -74,6 +74,19 @@ python3 -m venv .venv
 
 The second example should include `Finding rule: declared-tool-sequence` and end with `Replay complete: 0 calls remaining`. The test name in the printed template may vary. Examples use synthetic data and do not save or execute the generated test. For development setup, see [Development](#development).
 
+## Regression test cycle
+
+After reviewing generated test code, FaultWeft can run one `.py` file under an explicitly selected trusted directory. Before asking, the command validates and displays the canonical test path and trust root; it then requires an interactive confirmation (`run`). It uses pytest with a 1–300 second timeout and returns status, exit code, duration, and bounded, best-effort-redacted output. It does not run a shell command, forward arbitrary pytest arguments, or pass the parent process's full environment. **This is not a sandbox:** the test can still read local files and use the network. Run only tests you trust.
+
+The synthetic example shows the intended result. Run each command from the project root and type `run` at the prompt. The first test is expected to fail because it contains the regression; the corrected trace passes:
+
+```text
+faultweft run-test examples/regression_cycle/before_fix/test_regression.py --trusted-root examples/regression_cycle/before_fix
+faultweft run-test examples/regression_cycle/after_fix/test_regression.py --trusted-root examples/regression_cycle/after_fix
+```
+
+Both examples use synthetic traces and require pytest to be installed. `preview-test --write` also restricts the new test file to `--test-root` (default `tests`); it never overwrites an existing file.
+
 Each event payload is limited to 1 MiB of compact UTF-8 JSON and 64 nested object/array levels. A trace is limited to 10,000 events and 10 MiB total compact JSON across event payloads and trace metadata. If you stop recording without calling `finish()`, the trace remains partial and has no `run_finished` event. A snapshot is in memory only; it does not save a file. The recorder and core operate locally and do not make network requests.
 
 ## Local tool-result replay
@@ -102,7 +115,18 @@ print(result_payload)
 replay.assert_complete()  # Fails if the test skipped a recorded tool call.
 ```
 
-Replay is synchronous and stays in memory. A shared replay session serializes calls so concurrent handlers cannot consume the same recorded call twice. The callback does not run code or make network calls, and its result mapping is read-only. Returned data comes from the trace and is not automatically redacted; use synthetic or sanitized traces when responses may contain secrets.
+Replay is synchronous and stays in memory. A shared replay session serializes calls so concurrent handlers cannot consume the same recorded call twice. The callback does not run code or make network calls, and its result mapping is read-only. It matches against the original recorded request and returns a copy with known sensitive fields redacted and IDs replaced. Redaction only recognizes configured field names; it does not scan free text, unknown fields, or timestamps. Raw values remain in the original in-memory trace.
+
+## Compare replay behavior
+
+Compare the ordered tool calls and their correlated results, plus the `run_finished` status and JSON payload:
+
+```bash
+python -m faultweft compare baseline.json candidate.json
+python -m faultweft compare baseline.json candidate.json --format json
+```
+
+The command reports `unchanged`, `changed`, or `incomplete`. It compares argument and result values exactly in memory, but the report contains only change categories and step indexes; it never includes payload values, IDs, or argument paths. Volatile IDs, timestamps, durations, source labels, metadata, and standalone agent messages are ignored. A missing finish event or an invalid/ambiguous tool-result link makes the comparison incomplete, so incomplete traces are never labeled unchanged. This is structural comparison, not semantic evaluation of model text.
 
 ## Optional LangChain Core adapter
 
@@ -117,7 +141,7 @@ The example records a local tool call and replays its saved response without cal
 
 The adapter captures only registered structured tool calls with an argument schema. It records the raw JSON-compatible arguments supplied to the callback, successful results, error class names without error text, and only successful `ToolMessage.content` (not artifacts). These are pre-validation inputs, so defaults or values added during schema validation may be absent. Non-JSON results receive a not-replayable marker. It does not capture prompts, model messages, chain state, metadata, tags, or unregistered tools. Replay advertises the same public JSON argument schema and only returns a saved response for an exact recorded input; it does not call the original tool or run Pydantic validators. If LangChain converts a handled tool exception into plain text without an error-status `ToolMessage`, the adapter cannot distinguish that text from a normal result. The adapter itself makes no network requests, but your LangChain model and tool functions may.
 
-The adapter does not redact data in memory. Tool arguments and results may contain secrets or personal data; use synthetic or sanitized data and inspect it before explicit persistence.
+The adapter keeps callback arguments and results in memory without redaction. Public serialization and replay output are redacted, but unknown field names and secrets embedded in free text can remain. Use synthetic or sanitized input and avoid logging or printing raw in-memory traces.
 
 ## Regression test preview
 
@@ -216,6 +240,10 @@ Try the CLI with the synthetic example:
 ```bash
 python -m faultweft validate examples/sample_trace.jsonl
 python -m faultweft inspect examples/sample_trace.jsonl
+python -m faultweft inspect examples/sample_trace.jsonl --format json
+python -m faultweft report examples/error_trace.jsonl
+python -m faultweft report examples/error_trace.jsonl --format json
+python -m faultweft compare examples/sample_trace.jsonl examples/sample_trace.jsonl --format json
 python -m faultweft sanitize examples/sample_trace.jsonl --output sample_trace.clean.jsonl
 python -m faultweft analyze examples/error_trace.jsonl
 python -m faultweft analyze examples/tool_failure_trace.json
@@ -229,6 +257,10 @@ python -m faultweft analyze examples/missing_argument_trace.json --argument-rang
 python -m faultweft analyze examples/missing_argument_trace.json --require-argument search:query
 python -m faultweft analyze examples/missing_argument_trace.json --argument-type search:query:string
 ```
+
+`inspect` shows the schema version, event/time summary, tool-call counts, validation status, and safe event metadata without payloads. `report` combines a trace summary with findings and reproduction guidance; it supports text and JSON and stops at 1 MiB, marking shortened JSON with `"truncated": true`. `compare` also supports text and JSON and caps its output at 1 MiB. Add `--format json` to `validate`, `inspect`, or `analyze` for machine-readable output. Structured errors use `code`, `path`, `line`, `severity`, and `message` fields and omit raw exception details and file paths.
+
+Exit codes are stable: `0` success, `2` invalid trace, `3` file or I/O error, `4` unsupported schema, and `64` invalid CLI arguments. Findings and comparison statuses do not turn a successfully completed command into an error exit.
 
 ## Roadmap
 
@@ -253,6 +285,6 @@ Copyright 2026 FaultWeft contributors. Unless a file or component states otherwi
 - [Development instructions](docs/DEVELOPMENT.md)
 - [Open-source component research and GitHub links](docs/OPEN_SOURCE_AUDIT.md)
 - [Code source map](docs/CODEX_SOURCE_MAP.md)
-- [Trace format (version 3; reads versions 1 and 2)](docs/TRACE_FORMAT.md)
+- [Trace format (schema 1.0; reads legacy versions 1–3)](docs/TRACE_FORMAT.md)
 - [Deterministic analysis](docs/ANALYSIS.md)
 - [Third-party code and license provenance ledger](docs/THIRD_PARTY_COMPONENTS.md)
