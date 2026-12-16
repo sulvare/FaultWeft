@@ -84,12 +84,19 @@ _RUNTIME_ERROR_MARKERS = (
     ),
 )
 _RUNTIME_MOUNT_TARGETS = (
+    ("runtime_mount_dev_mqueue_failed", "/dev/mqueue"),
+    ("runtime_mount_dev_pts_failed", "/dev/pts"),
     ("runtime_mount_tmpfs_dev_shm_failed", "/dev/shm"),
     ("runtime_mount_tmpfs_var_tmp_failed", "/var/tmp"),
     ("runtime_mount_tmpfs_tmp_failed", "/tmp"),
     ("runtime_mount_tmpfs_run_failed", "/run"),
     ("runtime_mount_resolver_failed", "/etc/resolv.conf"),
+    ("runtime_mount_hostname_failed", "/etc/hostname"),
+    ("runtime_mount_hosts_failed", "/etc/hosts"),
     ("runtime_mount_stage_failed", "/work"),
+    ("runtime_mount_proc_failed", "/proc"),
+    ("runtime_mount_sys_failed", "/sys"),
+    ("runtime_mount_dev_failed", "/dev"),
 )
 # Keep the public API closed until the real Linux attack job is green.
 SANDBOX_BACKEND_VERIFIED = False
