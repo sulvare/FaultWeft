@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import subprocess
 import tempfile
@@ -24,6 +25,13 @@ from faultweft.sandbox import (
 
 IMAGE_ID = "sha256:" + "a" * 64
 EMPTY_TEST_SHA256 = hashlib.sha256(b"").hexdigest()
+_PREFLIGHT_SPEC = importlib.util.spec_from_file_location(
+    "faultweft_sandbox_preflight",
+    Path(__file__).resolve().parents[1] / "sandbox" / "preflight.py",
+)
+assert _PREFLIGHT_SPEC is not None and _PREFLIGHT_SPEC.loader is not None
+_PREFLIGHT = importlib.util.module_from_spec(_PREFLIGHT_SPEC)
+_PREFLIGHT_SPEC.loader.exec_module(_PREFLIGHT)
 
 
 class UntrustedSandboxBoundaryTests(unittest.TestCase):
@@ -58,6 +66,31 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         for runtime_output, expected in cases.items():
             with self.subTest(expected=expected):
                 self.assertEqual(_classify_runtime_error(runtime_output), expected)
+
+    def test_preflight_reports_first_failed_phase_without_runtime_output(self) -> None:
+        results = [
+            SimpleNamespace(returncode=0, stderr=""),
+            SimpleNamespace(
+                returncode=125,
+                stderr="user namespace setup failed: synthetic-private-output",
+            ),
+        ]
+        with (
+            patch.object(_PREFLIGHT.shutil, "which", return_value="/usr/bin/podman"),
+            patch.object(_PREFLIGHT.subprocess, "run", side_effect=results) as run,
+            patch.object(_PREFLIGHT, "_remove_container", return_value=True),
+        ):
+            summary = _PREFLIGHT.run_preflight(IMAGE_ID)
+
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(
+            summary,
+            "phase=identity;category=runtime_userns_setup_failed",
+        )
+        self.assertNotIn("synthetic-private-output", summary)
+        self.assertNotIn("--userns=keep-id:uid=65534,gid=65534", commands[0])
+        self.assertIn("--userns=keep-id:uid=65534,gid=65534", commands[1])
+        self.assertEqual(commands[1][-4:], ["-I", "-S", "-c", "pass"])
 
     def test_parent_directory_traversal_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as parent_name:

@@ -178,6 +178,9 @@ jobs:
             > "$RUNNER_TEMP/sandbox-attack-pytest.log" 2>&1
           pytest_status=$?
           set -e
+          if [[ "$pytest_status" -ne 0 ]]; then
+            python sandbox/preflight.py | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           python - "$diagnostics_file" "$pytest_status" <<'PY'
           import os
           import sys
