@@ -384,6 +384,45 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         self.assertIn(f"--env=FAULTWEFT_STAGE_INODE={stage_details.st_ino}", command)
         self.assertEqual(command[-5], IMAGE_ID.removeprefix("sha256:"))
 
+    def test_runner_error_exposes_safe_reason_without_runtime_output(self) -> None:
+        class _Stream:
+            def __init__(self, content: bytes) -> None:
+                self.content = content
+
+            def read(self, _size: int) -> bytes:
+                content, self.content = self.content, b""
+                return content
+
+            def close(self) -> None:
+                return None
+
+        class _Process:
+            stdout = _Stream(b"")
+            stderr = _Stream(b"synthetic-private-runtime-output")
+
+            def wait(self, timeout: float) -> int:
+                return 125
+
+        with tempfile.TemporaryDirectory() as stage_name:
+            with (
+                patch("faultweft.sandbox.subprocess.Popen", return_value=_Process()),
+                patch("faultweft.sandbox._remove_container", return_value=True),
+            ):
+                result = _execute_container(
+                    "podman",
+                    {
+                        "PATH": "",
+                        "FAULTWEFT_PODMAN_HOOKS_DIR": "/tmp/faultweft-empty-hooks",
+                    },
+                    Path(stage_name),
+                    IMAGE_ID,
+                    timeout_seconds=1,
+                )
+
+        self.assertEqual(result.status, "runner_error")
+        self.assertIn("runtime_exit_125", result.stderr)
+        self.assertNotIn("synthetic-private-runtime-output", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

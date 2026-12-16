@@ -201,8 +201,11 @@ def run_untrusted_test(
                     )
                 finally:
                     _make_stage_writable(stage)
-    except (OSError, RuntimeError, ValueError):
-        return _result("runner_error", "Sandbox staging or cleanup failed; test status is unknown.")
+    except (OSError, RuntimeError, ValueError) as exc:
+        return _result(
+            "runner_error",
+            f"Sandbox staging or cleanup failed ({type(exc).__name__}); test status is unknown.",
+        )
 
 
 def _prepare_runtime_config(directory: Path) -> tuple[Path, Path]:
@@ -601,13 +604,20 @@ def _execute_container(
     cleaned_stderr = _clean_output(stderr_text, truncated=stderr_truncated)
     duration = round(time.monotonic() - started, 3)
     if wait_failed or not cleanup_ok or exit_code == 125:
+        reasons = []
+        if wait_failed:
+            reasons.append("runtime_wait_failed")
+        if not cleanup_ok:
+            reasons.append("container_cleanup_unverified")
+        if exit_code == 125:
+            reasons.append("runtime_exit_125")
         return UntrustedTestResult(
             "runner_error",
             True,
             exit_code,
             duration,
             cleaned_stdout,
-            "Sandbox status or cleanup could not be verified.",
+            "Sandbox status or cleanup could not be verified (" + ",".join(reasons) + ").",
         )
     return UntrustedTestResult(
         "timed_out" if timed_out else "passed" if exit_code == 0 else "failed",

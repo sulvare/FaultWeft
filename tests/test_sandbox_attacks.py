@@ -416,7 +416,7 @@ def test_process_tree_does_not_end():
                 approved=True,
             )
 
-        self.assertEqual(result.status, "invalid_path")
+        self.assertEqual(result.status, "invalid_path", result.stderr)
         self.assertFalse(result.started)
         process_start.assert_not_called()
 
@@ -435,7 +435,7 @@ def test_process_tree_does_not_end():
                 approved=True,
             )
 
-        self.assertEqual(result.status, "invalid_path")
+        self.assertEqual(result.status, "invalid_path", result.stderr)
         self.assertFalse(result.started)
         process_start.assert_not_called()
 
