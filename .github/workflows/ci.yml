@@ -100,7 +100,8 @@ jobs:
           assert observed["rootless"] is True, "Podman must run rootless"
           assert observed["seccompEnabled"] is True, "Podman seccomp must be active"
           assert observed["cgroupManager"] == "systemd", "Podman must use systemd cgroups"
-          assert str(observed["cgroupVersion"]) == "2", "cgroups v2 is required"
+          cgroup_version = str(observed["cgroupVersion"]).lower().removeprefix("v")
+          assert cgroup_version == "2", "cgroups v2 is required"
           assert {"cpu", "memory", "pids"}.issubset(observed["cgroupControllers"]), (
               "CPU, memory and pids controllers are required"
           )

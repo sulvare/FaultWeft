@@ -17,6 +17,7 @@ from faultweft.sandbox import (
     _read_selected_test,
     _runtime_environment,
     _verify_runtime,
+    SANDBOX_PROFILE_VALUE,
 )
 
 
@@ -226,6 +227,49 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
                 "security": {"rootless": True, "seccompEnabled": True},
                 "cgroupManager": "cgroupfs",
                 "cgroupVersion": "2",
+                "cgroupControllers": ["cpu", "memory", "pids"],
+            }
+        }
+        with patch(
+            "faultweft.sandbox.subprocess.run",
+            return_value=SimpleNamespace(returncode=0, stdout=json.dumps(info)),
+        ) as run_command:
+            verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
+
+        self.assertFalse(verified)
+        run_command.assert_called_once()
+
+    def test_cgroup_v2_identifiers_are_accepted_and_v1_is_rejected(self) -> None:
+        for version in ("2", "v2"):
+            with self.subTest(version=version):
+                info = {
+                    "host": {
+                        "security": {"rootless": True, "seccompEnabled": True},
+                        "cgroupManager": "systemd",
+                        "cgroupVersion": version,
+                        "cgroupControllers": ["cpu", "memory", "pids"],
+                    }
+                }
+                with patch(
+                    "faultweft.sandbox.subprocess.run",
+                    side_effect=[
+                        SimpleNamespace(returncode=0, stdout=json.dumps(info)),
+                        SimpleNamespace(
+                            returncode=0,
+                            stdout=f"{IMAGE_ID}|{SANDBOX_PROFILE_VALUE}\n",
+                        ),
+                    ],
+                ) as run_command:
+                    verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
+
+                self.assertTrue(verified)
+                self.assertEqual(run_command.call_count, 2)
+
+        info = {
+            "host": {
+                "security": {"rootless": True, "seccompEnabled": True},
+                "cgroupManager": "systemd",
+                "cgroupVersion": "v1",
                 "cgroupControllers": ["cpu", "memory", "pids"],
             }
         }

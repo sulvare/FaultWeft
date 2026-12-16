@@ -257,7 +257,7 @@ def _verify_runtime(runtime: str, environment: dict[str, str], image_id: str) ->
             return False
         if str(host.get("cgroupManager")) != "systemd":
             return False
-        if str(host.get("cgroupVersion")) != "2":
+        if str(host.get("cgroupVersion")).lower().removeprefix("v") != "2":
             return False
         if not _REQUIRED_CONTROLLERS.issubset(set(host.get("cgroupControllers", []))):
             return False
