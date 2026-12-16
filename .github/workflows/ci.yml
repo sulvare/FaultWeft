@@ -82,6 +82,12 @@ jobs:
         run: |
           command -v newuidmap
           command -v newgidmap
+          podman_version="$(podman --version | sed -E 's/^podman version ([0-9]+\.[0-9]+\.[0-9]+).*$/\1/')"
+          if [[ ! "$podman_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unable to parse Podman version." >&2
+            exit 1
+          fi
+          echo "FAULTWEFT_PODMAN_VERSION=$podman_version" >> "$GITHUB_ENV"
           podman info --format json > "$RUNNER_TEMP/podman-info.json"
           python - "$RUNNER_TEMP/podman-info.json" <<'PY'
           import json
@@ -210,6 +216,7 @@ jobs:
           summary = (
               "### Linux sandbox attack diagnostics\n"
               f"- Pytest exit code: {sys.argv[2]}\n"
+              f"- Podman version: {os.environ.get('FAULTWEFT_PODMAN_VERSION', 'unknown')}\n"
               f"- Safe runner error categories: {category_summary}\n"
           )
           with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:

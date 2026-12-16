@@ -397,6 +397,11 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         command = start.call_args.args[0]
         self.assertIn("--hooks-dir=/tmp/faultweft-empty-hooks", command)
         self.assertEqual(command[2], "run")
+        tmpfs_mounts = [argument for argument in command if argument.startswith("--tmpfs=")]
+        self.assertEqual(len(tmpfs_mounts), 4)
+        self.assertTrue(all("uid=" not in mount and "gid=" not in mount for mount in tmpfs_mounts))
+        run_mount = next(mount for mount in tmpfs_mounts if mount.startswith("--tmpfs=/run:"))
+        self.assertIn("mode=0755", run_mount)
         self.assertIn(f"--env=FAULTWEFT_STAGE_DEVICE={stage_details.st_dev}", command)
         self.assertIn(f"--env=FAULTWEFT_STAGE_INODE={stage_details.st_ino}", command)
         self.assertEqual(command[-5], IMAGE_ID.removeprefix("sha256:"))
