@@ -13,6 +13,7 @@ from unittest.mock import patch
 from faultweft import run_untrusted_test
 from faultweft.sandbox import (
     _execute_container,
+    _classify_runtime_error,
     _prepare_runtime_config,
     _read_selected_test,
     _runtime_environment,
@@ -26,6 +27,18 @@ EMPTY_TEST_SHA256 = hashlib.sha256(b"").hexdigest()
 
 
 class UntrustedSandboxBoundaryTests(unittest.TestCase):
+    def test_runtime_failure_output_maps_to_safe_categories(self) -> None:
+        cases = {
+            "Error: invalid configuration for cgroup: memory.swap.max": "runtime_cgroup_setup_failed",
+            "Error: mounting /tmp failed: operation not permitted": "runtime_mount_setup_failed",
+            "Error: unknown flag: --test-option": "runtime_option_rejected",
+            "Error: could not find image": "runtime_image_setup_failed",
+            "Error: opaque private detail": "runtime_error_unclassified",
+        }
+        for runtime_output, expected in cases.items():
+            with self.subTest(expected=expected):
+                self.assertEqual(_classify_runtime_error(runtime_output), expected)
+
     def test_parent_directory_traversal_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as parent_name:
             parent = Path(parent_name)
@@ -421,6 +434,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
 
         self.assertEqual(result.status, "runner_error")
         self.assertIn("runtime_exit_125", result.stderr)
+        self.assertIn("runtime_error_unclassified", result.stderr)
         self.assertNotIn("synthetic-private-runtime-output", result.stderr)
 
 

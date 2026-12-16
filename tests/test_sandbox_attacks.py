@@ -19,7 +19,16 @@ RUN_ATTACKS = os.environ.get("FAULTWEFT_RUN_SANDBOX_ATTACKS") == "1"
 ON_LINUX = sys.platform == "linux"
 SAFE_RUNNER_ERROR_CATEGORIES = {
     "container_cleanup_unverified",
+    "runtime_cgroup_setup_failed",
+    "runtime_error_unclassified",
     "runtime_exit_125",
+    "runtime_image_setup_failed",
+    "runtime_mount_setup_failed",
+    "runtime_network_setup_failed",
+    "runtime_option_rejected",
+    "runtime_permission_denied",
+    "runtime_storage_setup_failed",
+    "runtime_userns_setup_failed",
     "runtime_wait_failed",
 }
 
@@ -29,12 +38,17 @@ def _safe_result_message(result) -> str:
     if result.status != "runner_error":
         return f"status={result.status}"
 
+    encoded = result.stderr.partition("(")[2].partition(")")[0].split(",")
     categories = sorted(
-        category for category in SAFE_RUNNER_ERROR_CATEGORIES if category in result.stderr
+        category for category in set(encoded) if category in SAFE_RUNNER_ERROR_CATEGORIES
     )
     message = "status=runner_error"
     if categories:
         message += "; runner_error_categories=" + ",".join(categories)
+        diagnostics_path = os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE")
+        if diagnostics_path:
+            with Path(diagnostics_path).open("a", encoding="ascii") as diagnostics:
+                diagnostics.write(",".join(categories) + "\n")
     return message
 
 
@@ -47,12 +61,20 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
                 "(runtime_exit_125,untrusted_value); synthetic-secret"
             )
 
-        message = _safe_result_message(Result())
+        with tempfile.TemporaryDirectory() as directory:
+            diagnostics_path = Path(directory) / "safe-categories.txt"
+            with patch.dict(
+                os.environ,
+                {"FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE": str(diagnostics_path)},
+            ):
+                message = _safe_result_message(Result())
+            recorded = diagnostics_path.read_text(encoding="ascii")
 
         self.assertEqual(
             message,
             "status=runner_error; runner_error_categories=runtime_exit_125",
         )
+        self.assertEqual(recorded, "runtime_exit_125\n")
         self.assertNotIn("synthetic-secret", message)
 
 

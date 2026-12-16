@@ -44,6 +44,32 @@ _IMAGE_ID = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 _IMAGE_ID_HEX = re.compile(r"\A(?:sha256:)?([0-9a-f]{64})\Z")
 _TEST_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 _REQUIRED_CONTROLLERS = {"cpu", "memory", "pids"}
+_RUNTIME_ERROR_MARKERS = (
+    (
+        "runtime_option_rejected",
+        ("unknown flag", "unknown option", "unrecognized option", "invalid option"),
+    ),
+    ("runtime_userns_setup_failed", ("user namespace", "userns", "newuidmap", "newgidmap")),
+    ("runtime_cgroup_setup_failed", ("cgroup",)),
+    ("runtime_network_setup_failed", ("network", "netavark", "aardvark")),
+    (
+        "runtime_image_setup_failed",
+        (
+            "image not known",
+            "image not found",
+            "no such image",
+            "could not find image",
+            "manifest unknown",
+            "short-name",
+        ),
+    ),
+    ("runtime_storage_setup_failed", ("storage driver", "graphroot", "overlay")),
+    ("runtime_mount_setup_failed", ("mount", "bind mount")),
+    (
+        "runtime_permission_denied",
+        ("permission denied", "operation not permitted", "access denied"),
+    ),
+)
 # Keep the public API closed until the real Linux attack job is green.
 SANDBOX_BACKEND_VERIFIED = False
 _LOCKED_CONTAINERS_CONFIG = """\
@@ -611,6 +637,7 @@ def _execute_container(
             reasons.append("container_cleanup_unverified")
         if exit_code == 125:
             reasons.append("runtime_exit_125")
+            reasons.append(_classify_runtime_error(stderr_text))
         return UntrustedTestResult(
             "runner_error",
             True,
@@ -627,6 +654,15 @@ def _execute_container(
         cleaned_stdout,
         cleaned_stderr,
     )
+
+
+def _classify_runtime_error(stderr_text: str) -> str:
+    """Map runtime output to one fixed category without returning its contents."""
+    normalized = stderr_text.casefold()
+    for category, markers in _RUNTIME_ERROR_MARKERS:
+        if any(marker in normalized for marker in markers):
+            return category
+    return "runtime_error_unclassified"
 
 
 def _kill_container(runtime: str, environment: dict[str, str], name: str) -> None:
