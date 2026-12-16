@@ -67,6 +67,7 @@ SAFE_RUNNER_ERROR_CATEGORIES = {
     "runtime_policy_unexpected_device_root_mounts",
     "runtime_policy_unexpected_device_pts_mounts",
     "runtime_policy_unexpected_device_pts_nested_mounts",
+    "runtime_policy_unexpected_device_ptmx_mounts",
     "runtime_policy_unexpected_device_mqueue_mounts",
     "runtime_policy_unexpected_device_mqueue_nested_mounts",
     "runtime_policy_unexpected_device_shm_mounts",
@@ -129,8 +130,16 @@ def _safe_result_message(result) -> str:
         message += "; runner_error_categories=" + ",".join(categories)
         diagnostics_path = os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE")
         if diagnostics_path:
+            raw_test_name = (
+                os.environ.get("PYTEST_CURRENT_TEST", "").split("::")[-1].split(" ", 1)[0]
+            )
+            test_name = (
+                raw_test_name
+                if raw_test_name and raw_test_name.replace("_", "").isalnum()
+                else "unknown_test"
+            )
             with Path(diagnostics_path).open("a", encoding="ascii") as diagnostics:
-                diagnostics.write(",".join(categories) + "\n")
+                diagnostics.write(test_name + "|" + ",".join(categories) + "\n")
     return message
 
 
@@ -156,7 +165,10 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
             message,
             "status=runner_error; runner_error_categories=runtime_exit_125",
         )
-        self.assertEqual(recorded, "runtime_exit_125\n")
+        self.assertEqual(
+            recorded,
+            "test_runner_error_message_contains_only_allowlisted_categories|runtime_exit_125\n",
+        )
         self.assertNotIn("synthetic-secret", message)
 
     def test_device_mount_diagnostic_exposes_only_normalized_category(self) -> None:

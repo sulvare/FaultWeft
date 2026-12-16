@@ -81,6 +81,7 @@ class MountpointClassificationTests(unittest.TestCase):
             "/dev": "device_root",
             "/dev/pts": "device_pts",
             "/dev/pts/ptmx": "device_pts_nested",
+            "/dev/ptmx": "device_ptmx",
             "/dev/mqueue": "device_mqueue",
             "/dev/shm": "device_shm",
             "/dev/hugepages": "device_hugepages",
@@ -632,10 +633,14 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         self.assertIs(start.call_args.kwargs["stdin"], subprocess.DEVNULL)
         command = start.call_args.args[0]
         self.assertIn("--hooks-dir=/tmp/faultweft-empty-hooks", command)
-        self.assertIn("--security-opt=mask=/dev/full:/dev/hugepages", command)
+        self.assertIn("--security-opt=mask=/dev/full", command)
         self.assertEqual(command[2], "run")
         tmpfs_mounts = [argument for argument in command if argument.startswith("--tmpfs=")]
-        self.assertEqual(len(tmpfs_mounts), 4)
+        self.assertEqual(len(tmpfs_mounts), 5)
+        self.assertIn(
+            "--tmpfs=/dev/hugepages:ro,noexec,nosuid,nodev,size=64k,mode=0755",
+            command,
+        )
         self.assertTrue(
             all(
                 option not in mount

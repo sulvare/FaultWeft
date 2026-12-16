@@ -53,8 +53,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes-file CHANGELOG.md dist/*
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft')"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "A published release already exists for this tag; refusing to replace it." >&2
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" --clobber dist/*
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --draft --notes-file CHANGELOG.md dist/*
+          fi
 
       - name: Download published assets and verify clean installs
         env:
@@ -79,3 +88,8 @@ jobs:
           assert package["License-Expression"] == "Apache-2.0"
           assert "LICENSE" in package.get_all("License-File", [])
           PY
+
+      - name: Publish release after artifact checks pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false

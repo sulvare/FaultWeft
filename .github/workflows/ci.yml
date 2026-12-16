@@ -253,6 +253,7 @@ jobs:
               "runtime_policy_unexpected_device_root_mounts",
               "runtime_policy_unexpected_device_pts_mounts",
               "runtime_policy_unexpected_device_pts_nested_mounts",
+              "runtime_policy_unexpected_device_ptmx_mounts",
               "runtime_policy_unexpected_device_mqueue_mounts",
               "runtime_policy_unexpected_device_mqueue_nested_mounts",
               "runtime_policy_unexpected_device_shm_mounts",
@@ -304,18 +305,42 @@ jobs:
           if diagnostics.is_file():
               with diagnostics.open(encoding="ascii", errors="ignore") as stream:
                   for line in stream:
+                      _, separator, encoded = line.strip().partition("|")
+                      if not separator:
+                          encoded = line
                       observed.update(
                           category
-                          for category in (item.strip() for item in line.split(","))
+                          for category in (item.strip() for item in encoded.split(","))
                           if category in categories
                       )
           ordered = sorted(observed)
           category_summary = ", ".join(ordered) if ordered else "none reported"
+          failed_tests = sorted({
+              line.split("::")[-1].split(" - ", 1)[0].strip()
+              for line in Path(os.environ["RUNNER_TEMP"], "sandbox-attack-pytest.log")
+                  .read_text(encoding="utf-8", errors="replace").splitlines()
+              if line.strip().startswith(("FAILED tests/", "ERROR tests/"))
+          })
+          categories_by_test = {}
+          if diagnostics.is_file():
+              with diagnostics.open(encoding="ascii", errors="ignore") as stream:
+                  for line in stream:
+                      test_name, separator, encoded = line.strip().partition("|")
+                      if not separator:
+                          test_name, encoded = "unknown_test", test_name
+                      safe = sorted(item for item in encoded.split(",") if item in categories)
+                      if test_name.isidentifier() and safe:
+                          categories_by_test.setdefault(test_name, set()).update(safe)
+          failed_test_details = "\n".join(
+              f"- {test_name}: {', '.join(sorted(categories_by_test.get(test_name, set()))) or 'no runner category'}"
+              for test_name in failed_tests
+          )
           summary = (
               "### Linux sandbox attack diagnostics\n"
               f"- Pytest exit code: {sys.argv[2]}\n"
               f"- Podman version: {os.environ.get('FAULTWEFT_PODMAN_VERSION', 'unknown')}\n"
               f"- Safe runner error categories: {category_summary}\n"
+              f"- Failed tests and safe categories:\n{failed_test_details or '- none'}\n"
           )
           with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
               stream.write(summary)

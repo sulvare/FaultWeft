@@ -59,6 +59,7 @@ _DEVICE_MOUNT_CLASSES = {
     "hugepages": "device_hugepages",
     "mqueue": "device_mqueue",
     "pts": "device_pts",
+    "ptmx": "device_ptmx",
     "shm": "device_shm",
 }
 _DEVICE_NESTED_MOUNT_CLASSES = {
@@ -110,6 +111,7 @@ _MOUNTPOINT_CLASS_ORDER = (
     "device_root",
     "device_pts",
     "device_pts_nested",
+    "device_ptmx",
     "device_mqueue",
     "device_mqueue_nested",
     "device_shm",

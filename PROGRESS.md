@@ -8,7 +8,8 @@
 - Локально: pytest — 376 passed, 24 skipped, 168 subtests; Ruff lint/format, mypy для `src` и Linux runner, compileall и `git diff --check` прошли. Windows-прогон не заменяет Linux Podman attack CI.
 - Локально собраны wheel и sdist версии 0.1.0; проверены SHA-256, чистая установка обоих архивов, CLI `--help` и Apache-2.0 metadata. GitHub Release ещё не создавался; релизный workflow ожидает проверки в Actions.
 - Добавлены `docs/USER_GUIDE.md`, `CHANGELOG.md`, issue/PR-шаблоны и tag-triggered release workflow.
-- Linux CI для новой проверки ожидается после push. Provenance sandbox-образа не закрыт: private GitHub attestations требуют Enterprise Cloud; публичная Sigstore запись раскрыла бы identity репозитория. Приватность репозитория не менялась.
+- Linux CI run [#49934882094](https://github.com/sulvare/FaultWeft/actions/runs/49934882094) прошёл Python и Windows/macOS CLI jobs, но Linux sandbox tests завершились с категориями `runtime_policy_unexpected_device_hugepages_mounts` и `runtime_policy_unexpected_device_other_mounts`. Добавлены явный пустой read-only tmpfs для `/dev/hugepages`, фиксированная категория `/dev/ptmx` и безопасная привязка диагностик к тесту; новый Linux run ещё не проверен.
+- Provenance sandbox-образа не закрыт: private GitHub attestations требуют Enterprise Cloud; публичная Sigstore запись раскрыла бы identity репозитория. Приватность репозитория не менялась.
 - Остаются зелёный Linux attack CI, проверка доверенного происхождения образа и финальное security review; до них sandbox остаётся заблокирован. Защита `main` и публичный релиз блокируются текущей private-видимостью/планом GitHub; публичность или платный план не менялись.
 
 ## 2026-12-17 — предыдущая проверка macOS CLI
