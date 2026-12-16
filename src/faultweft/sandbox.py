@@ -183,6 +183,32 @@ _RUNNER_POLICY_ERROR_MARKERS = (
         "runtime_policy_unexpected_sysfs_other_mounts",
         ("unexpected sysfs_other mounts are present",),
     ),
+    (
+        "runtime_policy_unexpected_device_root_mounts",
+        ("unexpected device_root mounts are present",),
+    ),
+    ("runtime_policy_unexpected_device_pts_mounts", ("unexpected device_pts mounts are present",)),
+    (
+        "runtime_policy_unexpected_device_pts_nested_mounts",
+        ("unexpected device_pts_nested mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_mqueue_mounts",
+        ("unexpected device_mqueue mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_mqueue_nested_mounts",
+        ("unexpected device_mqueue_nested mounts are present",),
+    ),
+    ("runtime_policy_unexpected_device_shm_mounts", ("unexpected device_shm mounts are present",)),
+    (
+        "runtime_policy_unexpected_device_shm_nested_mounts",
+        ("unexpected device_shm_nested mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_other_mounts",
+        ("unexpected device_other mounts are present",),
+    ),
     ("runtime_policy_unexpected_device_mounts", ("unexpected device mounts are present",)),
     ("runtime_policy_unexpected_config_mounts", ("unexpected config mounts are present",)),
     ("runtime_policy_unexpected_runtime_mounts", ("unexpected runtime mounts are present",)),

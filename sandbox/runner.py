@@ -94,6 +94,14 @@ _MOUNTPOINT_CLASS_ORDER = (
     "sysfs_subsystem",
     "sysfs_firmware",
     "sysfs_other",
+    "device_root",
+    "device_pts",
+    "device_pts_nested",
+    "device_mqueue",
+    "device_mqueue_nested",
+    "device_shm",
+    "device_shm_nested",
+    "device_other",
     "device",
     "config",
     "runtime",
@@ -194,6 +202,15 @@ def _mountpoint_class(path: str) -> str:
         if len(major_minor) == 2 and all(part.isdecimal() for part in major_minor):
             return "sysfs_dev_block_nested"
         return "sysfs_dev_block"
+    if path == "/dev":
+        return "device_root"
+    if path.startswith("/dev/"):
+        child = path.removeprefix("/dev/").split("/", 1)[0]
+        if child in {"pts", "mqueue", "shm"}:
+            if path == f"/dev/{child}":
+                return f"device_{child}"
+            return f"device_{child}_nested"
+        return "device_other"
     for prefix, category in _MOUNTPOINT_CLASSES:
         if path == prefix or path.startswith(prefix + "/"):
             return category

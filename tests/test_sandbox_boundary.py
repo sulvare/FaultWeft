@@ -76,7 +76,12 @@ class MountpointClassificationTests(unittest.TestCase):
             "/sys/subsystem/custom": "sysfs_subsystem",
             "/sys/firmware/custom": "sysfs_firmware",
             "/sys/custom": "sysfs_other",
-            "/dev/custom": "device",
+            "/dev": "device_root",
+            "/dev/pts": "device_pts",
+            "/dev/pts/ptmx": "device_pts_nested",
+            "/dev/mqueue": "device_mqueue",
+            "/dev/shm": "device_shm",
+            "/dev/custom": "device_other",
             "/etc/custom": "config",
             "/run/custom": "runtime",
             "/opt/custom": "image",
@@ -189,6 +194,9 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ),
             "FaultWeft sandbox policy check failed: unexpected sysfs_dev_block_root_size mounts are present": (
                 "runtime_policy_unexpected_sysfs_dev_block_root_size_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected device_other mounts are present": (
+                "runtime_policy_unexpected_device_other_mounts"
             ),
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"
