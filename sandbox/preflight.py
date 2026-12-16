@@ -155,8 +155,7 @@ def run_preflight(image_id: str) -> str:
 
 def main() -> int:
     image_id = os.environ.get("FAULTWEFT_SANDBOX_IMAGE_ID", "")
-    print("### Safe sandbox preflight")
-    print(f"- {run_preflight(image_id)}")
+    print(run_preflight(image_id))
     return 0
 
 

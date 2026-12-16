@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import redirect_stdout
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import tempfile
 import tomllib
@@ -91,6 +94,18 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         self.assertNotIn("--userns=keep-id:uid=65534,gid=65534", commands[0])
         self.assertIn("--userns=keep-id:uid=65534,gid=65534", commands[1])
         self.assertEqual(commands[1][-4:], ["-I", "-S", "-c", "pass"])
+
+    def test_preflight_cli_prints_only_the_safe_summary(self) -> None:
+        summary = "phase=identity;category=runtime_userns_setup_failed"
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ, {"FAULTWEFT_SANDBOX_IMAGE_ID": IMAGE_ID}),
+            patch.object(_PREFLIGHT, "run_preflight", return_value=summary),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(_PREFLIGHT.main(), 0)
+
+        self.assertEqual(output.getvalue(), summary + "\n")
 
     def test_parent_directory_traversal_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as parent_name:
