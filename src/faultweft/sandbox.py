@@ -680,17 +680,23 @@ def _execute_container(
 def _classify_runtime_error(stderr_text: str) -> str:
     """Map runtime output to one fixed category without returning its contents."""
     normalized = stderr_text.casefold()
+    deferred_categories = {"runtime_storage_setup_failed", "runtime_mount_setup_failed"}
     for category, markers in _RUNTIME_ERROR_MARKERS:
+        if category in deferred_categories:
+            continue
         if any(marker in normalized for marker in markers):
-            if category == "runtime_mount_setup_failed":
-                for target_category, target in _RUNTIME_MOUNT_TARGETS:
-                    boundary = rf"(?<![\\w/]){re.escape(target)}(?=[\\s:'\"`,]|$)"
-                    if re.search(boundary, normalized):
-                        return target_category
-                if "tmpfs" in normalized:
-                    return "runtime_mount_tmpfs_setup_failed"
-                if "bind mount" in normalized or "volume" in normalized:
-                    return "runtime_mount_bind_setup_failed"
+            return category
+    if "mount" in normalized:
+        for target_category, target in _RUNTIME_MOUNT_TARGETS:
+            boundary = rf"{re.escape(target)}(?=[\\s:'\"`,]|$)"
+            if re.search(boundary, normalized):
+                return target_category
+        if "tmpfs" in normalized:
+            return "runtime_mount_tmpfs_setup_failed"
+        if "bind mount" in normalized or "volume" in normalized:
+            return "runtime_mount_bind_setup_failed"
+    for category, markers in _RUNTIME_ERROR_MARKERS:
+        if category in deferred_categories and any(marker in normalized for marker in markers):
             return category
     return "runtime_error_unclassified"
 
