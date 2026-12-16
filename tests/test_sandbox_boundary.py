@@ -46,7 +46,11 @@ class MountpointClassificationTests(unittest.TestCase):
     def test_mountpoint_classes_are_fixed(self) -> None:
         cases = {
             "/proc/custom": "procfs",
-            "/sys/custom": "sysfs",
+            "/sys/devices/custom": "sysfs_devices",
+            "/sys/fs/custom": "sysfs_fs",
+            "/sys/kernel/custom": "sysfs_kernel",
+            "/sys/firmware/custom": "sysfs_firmware",
+            "/sys/custom": "sysfs_other",
             "/dev/custom": "device",
             "/etc/custom": "config",
             "/run/custom": "runtime",
@@ -100,8 +104,8 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             "FaultWeft sandbox policy check failed: unexpected procfs mounts are present": (
                 "runtime_policy_unexpected_procfs_mounts"
             ),
-            "FaultWeft sandbox policy check failed: unexpected sysfs mounts are present": (
-                "runtime_policy_unexpected_sysfs_mounts"
+            "FaultWeft sandbox policy check failed: unexpected sysfs_fs mounts are present": (
+                "runtime_policy_unexpected_sysfs_fs_mounts"
             ),
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"

@@ -54,13 +54,29 @@ _ALLOWED_MOUNTPOINTS = {
 }
 _MOUNTPOINT_CLASSES = (
     ("/proc", "procfs"),
-    ("/sys", "sysfs"),
+    ("/sys/devices", "sysfs_devices"),
+    ("/sys/fs", "sysfs_fs"),
+    ("/sys/kernel", "sysfs_kernel"),
+    ("/sys/firmware", "sysfs_firmware"),
+    ("/sys", "sysfs_other"),
     ("/dev", "device"),
     ("/etc", "config"),
     ("/run", "runtime"),
     ("/opt", "image"),
 )
-_MOUNTPOINT_CLASS_ORDER = ("procfs", "sysfs", "device", "config", "runtime", "image", "other")
+_MOUNTPOINT_CLASS_ORDER = (
+    "procfs",
+    "sysfs_devices",
+    "sysfs_fs",
+    "sysfs_kernel",
+    "sysfs_firmware",
+    "sysfs_other",
+    "device",
+    "config",
+    "runtime",
+    "image",
+    "other",
+)
 LANDLOCK_CREATE_RULESET_SYSCALL = 444
 LANDLOCK_ADD_RULE_SYSCALL = 445
 LANDLOCK_RESTRICT_SELF_SYSCALL = 446

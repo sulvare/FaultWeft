@@ -109,6 +109,23 @@ _RUNNER_POLICY_ERROR_MARKERS = (
     ("runtime_policy_capabilities_present", ("container still has effective capabilities",)),
     ("runtime_policy_unexpected_procfs_mounts", ("unexpected procfs mounts are present",)),
     ("runtime_policy_unexpected_sysfs_mounts", ("unexpected sysfs mounts are present",)),
+    (
+        "runtime_policy_unexpected_sysfs_devices_mounts",
+        ("unexpected sysfs_devices mounts are present",),
+    ),
+    ("runtime_policy_unexpected_sysfs_fs_mounts", ("unexpected sysfs_fs mounts are present",)),
+    (
+        "runtime_policy_unexpected_sysfs_kernel_mounts",
+        ("unexpected sysfs_kernel mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_firmware_mounts",
+        ("unexpected sysfs_firmware mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_other_mounts",
+        ("unexpected sysfs_other mounts are present",),
+    ),
     ("runtime_policy_unexpected_device_mounts", ("unexpected device mounts are present",)),
     ("runtime_policy_unexpected_config_mounts", ("unexpected config mounts are present",)),
     ("runtime_policy_unexpected_runtime_mounts", ("unexpected runtime mounts are present",)),
