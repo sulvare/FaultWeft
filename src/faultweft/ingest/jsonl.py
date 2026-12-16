@@ -14,7 +14,7 @@ from faultweft.ingest._file_reader import (
     TraceFileError as TraceFileError,
     iter_bounded_trace_file_lines,
 )
-from faultweft.models import AgentEvent, Trace
+from faultweft.models import MAX_TRACE_EVENTS, AgentEvent, Trace
 from faultweft.redaction import (
     _redact_payload,
     _resolve_policy,
@@ -174,15 +174,25 @@ def write_trace_jsonl(
     return byte_count
 
 
-def trace_from_jsonl(text: str) -> Trace:
+def trace_from_jsonl(
+    text: str,
+    *,
+    max_bytes: int = DEFAULT_MAX_TRACE_BYTES,
+) -> Trace:
     """Parse a JSONL string without making a second full list of its lines."""
     if not isinstance(text, str):
         raise TraceFormatError("JSONL input must be a string")
-    return trace_from_jsonl_lines(StringIO(text))
+    return trace_from_jsonl_lines(StringIO(text), max_bytes=max_bytes)
 
 
-def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
-    """Validate a JSONL line stream while retaining only parsed events."""
+def trace_from_jsonl_lines(
+    lines: Iterable[str | bytes],
+    *,
+    max_bytes: int = DEFAULT_MAX_TRACE_BYTES,
+) -> Trace:
+    """Validate JSONL input with byte and event-count limits."""
+    if type(max_bytes) is not int or max_bytes <= 0:
+        raise ValueError("max_bytes must be a positive integer")
     iterator = iter(lines)
     first_record: dict[str, Any] | None = None
     events: list[AgentEvent] = []
@@ -200,7 +210,27 @@ def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
     for raw_line in iterator:
         line_number += 1
         line_start = byte_offset
+        if isinstance(raw_line, bytes):
+            raw_line_size = len(raw_line)
+        elif isinstance(raw_line, str):
+            raw_line_size = len(raw_line)
+        else:
+            raw_line_size = 0
+        if byte_offset + raw_line_size > max_bytes:
+            raise _error(
+                line_number,
+                line_start,
+                code="input_too_large",
+                message=f"JSONL input exceeds the {max_bytes}-byte limit",
+            )
         line, line_bytes = _decode_line_bytes(raw_line, line_number, line_start)
+        if byte_offset + line_bytes > max_bytes:
+            raise _error(
+                line_number,
+                line_start,
+                code="input_too_large",
+                message=f"JSONL input exceeds the {max_bytes}-byte limit",
+            )
         byte_offset += line_bytes
         content = line.rstrip("\r\n")
         if not content.strip():
@@ -210,6 +240,14 @@ def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
                 code="blank_line",
                 message="blank records are not allowed",
             )
+        if len(events) >= MAX_TRACE_EVENTS:
+            raise _error(
+                line_number,
+                line_start,
+                code="too_many_events",
+                message=f"trace exceeds the {MAX_TRACE_EVENTS}-event limit",
+            )
+
         try:
             decoded = _decode_json(content)
         except TraceFormatError as exc:
@@ -301,7 +339,6 @@ def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
             if version is None:
                 raise TraceFormatError("schema_version must be present")
             event_data = _event_data(decoded, legacy=legacy, version=version)
-            earlier_event_ids = event_ids.copy()
             event, previous_step = _parse_event(
                 event_data,
                 version=version,
@@ -310,10 +347,11 @@ def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
                 index=len(events),
                 previous_step=previous_step,
                 event_ids=event_ids,
+                add_event_id=False,
             )
         except TraceFormatError as exc:
             raise _error_from_validation(exc, line_number, line_start) from exc
-        if event.parent_event_id is not None and event.parent_event_id not in earlier_event_ids:
+        if event.parent_event_id is not None and event.parent_event_id not in event_ids:
             raise _error(
                 line_number,
                 line_start,
@@ -321,6 +359,7 @@ def trace_from_jsonl_lines(lines: Iterable[str | bytes]) -> Trace:
                 field="parent_event_id",
                 message="parent_event_id must reference an earlier event in the trace",
             )
+        event_ids.add(event.event_id)
         events.append(event)
 
     if first_record is None:
@@ -367,7 +406,7 @@ def read_trace_jsonl_file(
     """Read a bounded UTF-8 JSONL file as a stream of binary lines."""
     lines = iter_bounded_trace_file_lines(path, max_bytes=max_bytes)
     try:
-        return trace_from_jsonl_lines(lines)
+        return trace_from_jsonl_lines(lines, max_bytes=max_bytes)
     finally:
         close = getattr(lines, "close", None)
         if callable(close):

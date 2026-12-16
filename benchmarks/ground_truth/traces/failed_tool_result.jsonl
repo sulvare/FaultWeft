@@ -1,0 +1,2 @@
+{"record_type":"trace","run_id":"gt-failed-tool-run","schema_version":2}
+{"correlation_id":"gt-failed-tool-call","event_id":"gt-failed-tool-result","kind":"tool_result","payload":{"name":"lookup","status":"failed","output":"Synthetic failure."},"record_type":"event","run_id":"gt-failed-tool-run","step_index":1,"timestamp":"2026-01-01T00:00:01+00:00"}

@@ -14,7 +14,7 @@ FaultWeft is being built around a small feedback loop:
 
 1. Capture a run as structured events.
 2. Inspect and validate the event sequence.
-3. Turn a confirmed failure into a regression test.
+3. Turn a reviewed trace finding into a regression test.
 4. Re-run the test after changing the agent.
 
 ## Design principles
@@ -27,7 +27,9 @@ FaultWeft is being built around a small feedback loop:
 
 ## Current scope
 
-The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names, scan string values with configurable best-effort patterns, and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `1.0` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, previews or explicitly removes expired local trace files, reports supported failure signals, checks explicitly declared tool and argument constraints, compares replay behavior between two traces, previews pytest skeletons for supported structural invariants, and can run one explicitly approved trusted local test.
+The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names, scan string values with configurable best-effort patterns, and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `1.0` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, previews or explicitly removes expired local trace files, reports explicit error/status labels recorded in traces, checks explicitly declared tool and argument constraints, compares replay behavior between two traces, previews pytest skeletons for supported structural invariants, and can run one explicitly approved trusted local test.
+
+Analysis findings describe trace events, recorded status labels, and caller-configured structural rules. FaultWeft does not judge whether natural-language answers are factually true; that requires a verifiable reference, which the current analyzer does not accept.
 
 ```python
 from faultweft import EventKind, TraceRecorder, write_trace_file

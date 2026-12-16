@@ -2,6 +2,20 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
+## 2026-12-16 — Этап 13: качество и масштабирование — выполнено локально
+
+- Добавлен лицензированный Apache-2.0 мини-корпус из четырёх синтетических трасс для трёх детерминированных правил. Evaluator считает TP/FP/FN и precision/recall по `(case_id, rule_id, step_index)`, чтобы одинаковые номера шагов разных трасс не совпадали ошибочно. Текущий мини-корпус дал TP=1/1/2, FP=0, FN=0 и precision/recall=1.0 для каждого покрытого правила; это проверка соответствия синтетической разметке, не оценка на реальных трассах.
+- Документация и CLI-контракт явно отделяют наличие события/метки/структурного нарушения от фактической истинности ответа. Семантическая оценка возможна только с проверяемым эталоном, которого текущий API не принимает.
+- JSONL parser теперь проверяет общий лимит 10 MiB и предел 10 000 событий до превышения накопления; удалено копирование множества ID на каждую запись. Добавлены проверки максимальной трассы (10 000 событий, более 8 MiB), точного round-trip, само-ссылки и одновременной записи в один/разные пути. Добавлен ручной benchmark на 100, 1 000 и 10 000 событий.
+- Справочная baseline на 10 000 событий (7 815 573 байта, Python 3.11.9, Windows 10, AMD64, 5 повторов): чтение 1.733 с / 14.599 MiB пика `tracemalloc`; потоковая запись 1.968 с / 0.874 MiB; полная строка 1.927 с / 15.457 MiB; файловая запись 2.028 с / 0.886 MiB; `TraceSession` 13.135 с / 15.457 MiB. Это Python allocations, не RSS и не переносимая гарантия.
+
+**Проверено локально на Windows**
+
+- `uv run --extra dev --extra langchain python -m pytest -q -o addopts=''` — **371 passed, 16 skipped, 126 subtests passed**.
+- `uv run --extra dev ruff check .`, `uv run --extra dev ruff format --check src tests examples sandbox/runner.py benchmarks`, `uv run --extra dev --extra langchain mypy src`, `uv run --extra dev mypy --platform linux sandbox/runner.py` и `uv run --extra dev python -m compileall -q src sandbox/runner.py tests benchmarks` — прошли.
+- `uv run --extra dev python benchmarks/jsonl_scalability.py --repeats 5` — baseline записана в docs; smoke `--counts 100 --repeats 1` прошёл.
+- `git diff --check` — прошёл. Проверки GitHub Actions для этого набора изменений ещё не подтверждены.
+
 ## 2026-12-16 — Этап 12: изоляция недоверенных тестов — частично готово
 
 - Описана граница rootless Podman для x86_64 Linux и остаточные риски: общий kernel, доверие к runtime/образу/хосту, отсутствие поддержки Windows/macOS. Trusted `run-test` отдельно обозначен как не-песочница.

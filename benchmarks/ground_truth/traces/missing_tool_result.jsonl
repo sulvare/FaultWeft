@@ -1,0 +1,3 @@
+{"record_type":"trace","run_id":"gt-missing-result-run","schema_version":2}
+{"correlation_id":"gt-missing-result-call","event_id":"gt-missing-call","kind":"tool_call","payload":{"name":"lookup","arguments":{"key":"synthetic"}},"record_type":"event","run_id":"gt-missing-result-run","step_index":0,"timestamp":"2026-01-01T00:00:00+00:00"}
+{"correlation_id":null,"event_id":"gt-missing-finish","kind":"run_finished","payload":{"status":"ok"},"record_type":"event","run_id":"gt-missing-result-run","step_index":1,"timestamp":"2026-01-01T00:00:01+00:00"}
