@@ -83,12 +83,14 @@ No standalone test-generation engine is approved in this first pass. FaultWeft s
 
 ## 4. Test runner / sandboxing / isolated execution
 
-### Current decision: no third-party sandbox approved yet
+### Current decision: experimental rootless Podman backend is not approved yet
 - pytest is not a sandbox.
 - A subprocess with a timeout is not a complete security boundary.
 - A Docker container is not automatically safe merely because it is a container; configuration, mounts, capabilities, network, user, resource limits, and host runtime matter.
 - Before running untrusted generated code, compare OS-level isolation options (container hardening, gVisor, Firecracker/microVMs, or a separately hosted disposable runner) against the actual threat model.
 - First MVP: run only trusted, developer-owned tests locally, with explicit confirmation and a clear warning. Do not accept arbitrary trace-supplied code.
+- A rootless Podman backend is now an experimental in-repository candidate; its API stays disabled until the Linux attack CI passes and a separate security review closes blockers. See `docs/THREAT_MODEL_SANDBOX.md`.
+- The sandbox image uses a digest-pinned official Python base image and hash-pinned pytest dependencies; exact versions, sources, licenses, and the sandbox-only purpose are recorded in `docs/THIRD_PARTY_COMPONENTS.md`.
 
 ## 5. MCP server SDK / ChatGPT integration
 
@@ -113,7 +115,7 @@ No standalone test-generation engine is approved in this first pass. FaultWeft s
 | Python regression tests | pytest | Adopt as needed |
 | Property-based invariants/shrinking | Hypothesis | Try/adopt for core tests |
 | MCP integration | Official MCP Python SDK | Preferred SDK candidate |
-| Secure execution sandbox | None selected | Research separately before untrusted execution |
+| Secure execution sandbox | Experimental rootless Podman backend | Not approved; Linux attack CI and separate security review are pending |
 
 ## Audit status and next actions
 

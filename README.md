@@ -230,8 +230,9 @@ Then install development tools and the optional LangChain adapter used by its te
 ```bash
 python -m pip install -e ".[dev,langchain]"
 ruff check .
-ruff format --check src tests examples
+ruff format --check src tests examples sandbox/runner.py
 mypy src
+mypy --platform linux sandbox/runner.py
 python -m pytest
 ```
 
@@ -270,7 +271,7 @@ The current plan and task status are maintained in [DEVELOPMENT_ROADMAP.md](DEVE
 
 ## Security
 
-Text redaction is a best-effort heuristic, not a guarantee; it can miss secrets and can redact harmless examples. Review sanitized output before sharing it. Trace retention is never automatic: `cleanup-traces` scans one selected folder without entering subfolders and previews candidates by default; `--apply` removes the listed expired files. File removal is not secure or cryptographic erasure. Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. Execution of untrusted agent code is out of scope until a dedicated sandbox exists.
+Text redaction is a best-effort heuristic, not a guarantee; it can miss secrets and can redact harmless examples. Review sanitized output before sharing it. Trace retention is never automatic: `cleanup-traces` scans one selected folder without entering subfolders and previews candidates by default; `--apply` removes the listed expired files. File removal is not secure or cryptographic erasure. Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. An experimental Linux/Podman sandbox backend is present but disabled; untrusted execution remains out of scope until its attack CI and separate security review pass.
 
 ## License
 

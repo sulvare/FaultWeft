@@ -180,7 +180,7 @@ Before proposing a dependency, read `docs/OPEN_SOURCE_AUDIT.md`. It is the curat
 - pytest — https://github.com/pytest-dev/pytest (MIT; test framework, not sandbox).
 - Hypothesis — https://github.com/HypothesisWorks/hypothesis (MPL-2.0; property-based testing and shrinking).
 - Official MCP Python SDK — https://github.com/modelcontextprotocol/python-sdk (MIT; preferred separate MCP layer).
-- No secure sandbox candidate has been approved; research independently before untrusted execution.
+- An experimental rootless Podman sandbox exists for Linux, but is not approved or enabled until its Linux attack CI passes and a separate security review closes blockers; see `docs/THREAT_MODEL_SANDBOX.md`.
 
 Do not treat this shortlist as a completed code/security audit or as evidence that any dependency/code has already been incorporated. Re-check exact commit, nested license/notice files, dependencies, CI/tests, and current upstream terms before use.
 

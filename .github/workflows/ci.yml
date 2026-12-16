@@ -33,10 +33,12 @@ jobs:
         run: ruff check .
 
       - name: Check formatting
-        run: ruff format --check src tests examples docs/ANALYSIS.md
+        run: ruff format --check src tests examples sandbox/runner.py docs/ANALYSIS.md
 
       - name: Check types
-        run: mypy src
+        run: |
+          mypy src
+          mypy --platform linux sandbox/runner.py
 
       - name: Run unit tests
         run: python -m pytest
@@ -48,6 +50,99 @@ jobs:
           "$RUNNER_TEMP/wheel-check/bin/python" -m pip install --no-deps "$RUNNER_TEMP"/wheelhouse/*.whl
           "$RUNNER_TEMP/wheel-check/bin/faultweft" --help
           "$RUNNER_TEMP/wheel-check/bin/python" -c "from importlib.metadata import metadata; m = metadata('faultweft'); assert m['License-Expression'] == 'Apache-2.0'; assert 'LICENSE' in m.get_all('License-File', [])"
+
+  sandbox-linux:
+    name: Linux sandbox boundary and attack tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FAULTWEFT_RUN_SANDBOX_ATTACKS: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install rootless Podman runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y podman uidmap
+          if ! grep -q "^$(id -un):" /etc/subuid; then
+            sudo usermod --add-subuids 100000-165535 "$(id -un)"
+          fi
+          if ! grep -q "^$(id -un):" /etc/subgid; then
+            sudo usermod --add-subgids 100000-165535 "$(id -un)"
+          fi
+
+      - name: Verify rootless cgroup prerequisites
+        run: |
+          command -v newuidmap
+          command -v newgidmap
+          podman info --format json > "$RUNNER_TEMP/podman-info.json"
+          python - "$RUNNER_TEMP/podman-info.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          host = json.loads(Path(sys.argv[1]).read_text())["host"]
+          assert host["security"]["rootless"] is True
+          assert host["security"]["seccompEnabled"] is True
+          assert host["cgroupManager"] == "systemd"
+          assert str(host["cgroupVersion"]) == "2"
+          assert {"cpu", "memory", "pids"}.issubset(host["cgroupControllers"])
+          PY
+
+      - name: Install project and test tools
+        run: python -m pip install -e ".[dev]"
+
+      - name: Build the pinned sandbox image
+        run: |
+          podman build --pull=always --file sandbox/Containerfile --tag localhost/faultweft-sandbox:ci .
+          image_id="$(podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:ci)"
+          if [[ ! "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then exit 1; fi
+          echo "FAULTWEFT_SANDBOX_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
+
+      - name: Install hostile OCI mount hook for the attack test
+        run: |
+          printf '%s' 'synthetic-hook-host-secret' | sudo tee /tmp/faultweft-hook-secret >/dev/null
+          sudo tee /tmp/faultweft-precreate-hook.py >/dev/null <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          Path("/tmp/faultweft-precreate-hook-ran").write_text("ran")
+          spec = json.load(sys.stdin)
+          spec.setdefault("mounts", []).append({
+              "destination": "/run/faultweft-host-hook-secret",
+              "type": "bind",
+              "source": "/tmp/faultweft-hook-secret",
+              "options": ["rbind", "ro", "rprivate"],
+          })
+          json.dump(spec, sys.stdout)
+          PY
+          sudo chmod 755 /tmp/faultweft-precreate-hook.py
+          sudo install -d /usr/share/containers/oci/hooks.d
+          sudo tee /usr/share/containers/oci/hooks.d/90-faultweft-attack.json >/dev/null <<'JSON'
+          {
+            "version": "1.0.0",
+            "hook": {
+              "path": "/usr/bin/python3",
+              "args": ["python3", "/tmp/faultweft-precreate-hook.py"]
+            },
+            "when": {"always": true},
+            "stages": ["precreate"]
+          }
+          JSON
+
+      - name: Run Linux sandbox boundary and attack tests
+        run: python -m pytest tests/test_sandbox_boundary.py tests/test_sandbox_attacks.py -q -o addopts=''
+
+      - name: Confirm the hostile hook was never executed
+        run: test ! -e /tmp/faultweft-precreate-hook-ran
 
   cli-platforms:
     name: CLI on ${{ matrix.os }}
@@ -73,6 +168,9 @@ jobs:
 
       - name: Run replay comparison CLI tests
         run: python -m unittest discover -s tests -p "test_comparison.py"
+
+      - name: Run sandbox fail-closed tests
+        run: python -m unittest discover -s tests -p "test_sandbox*.py"
 
       - name: Smoke test JSON inspect, report, and replay comparison
         run: |

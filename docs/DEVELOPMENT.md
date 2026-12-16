@@ -34,8 +34,9 @@ python -m pip install -e ".[dev,langchain]"
 
 ```bash
 ruff check .
-ruff format --check src tests examples
+ruff format --check src tests examples sandbox/runner.py
 mypy src
+mypy --platform linux sandbox/runner.py
 python -m pytest
 ```
 

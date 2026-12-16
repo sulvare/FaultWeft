@@ -2,6 +2,16 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
+## 2026-12-16 — Этап 12: изоляция недоверенных тестов — частично готово
+
+- Описана граница rootless Podman для x86_64 Linux и остаточные риски: общий kernel, доверие к runtime/образу/хосту, отсутствие поддержки Windows/macOS. Trusted `run-test` отдельно обозначен как не-песочница.
+- Добавлен экспериментальный API без CLI: вызывающая сторона должна подтвердить digest доверенной сборки образа и SHA-256 теста; код сверяет оба значения. В контейнер передаются `device/inode` staging, и runner отказывает, если `/work` подменён. Заданы сетевые, файловые и ресурсные ограничения. Ошибка платформы/настроек закрывает запуск без fallback; `SANDBOX_BACKEND_VERIFIED` остаётся `False`.
+- Добавлены Linux атакующие сценарии (включая отдельный runtime-wrapper тест подмены `/work`) и `sandbox-linux` CI job с вредоносным OCI hook для чужого mount; Windows/macOS выполняют проверки fail-closed. Два независимых read-only review подтвердили, что найденные проблемы по API согласованию образа и mount source закрыты; ревьюеры live-тесты не запускали.
+- Локально на Windows: `python -m pytest -q -o addopts=''` — **358 passed, 16 skipped, 122 subtests passed**; все **12** live Linux атакующих тестов пропущены из-за отсутствия Linux/Podman. Sandbox unittest: 25 запущено, 13 прошли, 12 пропущены.
+- Ruff check, Ruff format (включая `sandbox/runner.py`), mypy для `src` и Linux-target runner, compileall, разбор YAML workflow и `git diff --check` прошли.
+- **Блокеры:** не подтверждён реальный Linux attack CI на опубликованном commit. Подтверждение image digest — обязанность вызывающего приложения, не криптографическая подпись provenance; при сбое Podman API не может гарантировать удаление контейнера. Backend не включать по умолчанию.
+- Ближайший шаг: закончить независимое review, отправить ветку и дождаться фактической Linux CI job; исправить её замечания до решения о допуске.
+
 ## 2026-12-16 — Этап 11: приватность и хранение трасс
 
 - Добавлен `RedactionPolicy` с встроенными шаблонами и API `TextSecretPattern` для собственных правил. По умолчанию сканируются строковые значения payload, metadata, source и status до сериализации, записи JSON/JSONL, staging `.partial`, ответа replay и preview регрессионного теста; runner применяет тот же фильтр к captured output.
