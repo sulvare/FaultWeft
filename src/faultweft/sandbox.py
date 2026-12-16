@@ -118,7 +118,18 @@ _RUNNER_POLICY_ERROR_MARKERS = (
         "runtime_policy_unexpected_sysfs_class_mounts",
         ("unexpected sysfs_class mounts are present",),
     ),
-    ("runtime_policy_unexpected_sysfs_dev_mounts", ("unexpected sysfs_dev mounts are present",)),
+    (
+        "runtime_policy_unexpected_sysfs_dev_block_mounts",
+        ("unexpected sysfs_dev_block mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_dev_char_mounts",
+        ("unexpected sysfs_dev_char mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_sysfs_dev_other_mounts",
+        ("unexpected sysfs_dev_other mounts are present",),
+    ),
     (
         "runtime_policy_unexpected_sysfs_devices_mounts",
         ("unexpected sysfs_devices mounts are present",),

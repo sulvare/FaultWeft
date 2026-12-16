@@ -50,7 +50,9 @@ class MountpointClassificationTests(unittest.TestCase):
             "/sys/block/custom": "sysfs_block",
             "/sys/bus/custom": "sysfs_bus",
             "/sys/class/custom": "sysfs_class",
-            "/sys/dev/custom": "sysfs_dev",
+            "/sys/dev/block/custom": "sysfs_dev_block",
+            "/sys/dev/char/custom": "sysfs_dev_char",
+            "/sys/dev/custom": "sysfs_dev_other",
             "/sys/fs/custom": "sysfs_fs",
             "/sys/hypervisor/custom": "sysfs_hypervisor",
             "/sys/kernel/custom": "sysfs_kernel",
@@ -117,6 +119,9 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ),
             "FaultWeft sandbox policy check failed: unexpected sysfs_power mounts are present": (
                 "runtime_policy_unexpected_sysfs_power_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: unexpected sysfs_dev_block mounts are present": (
+                "runtime_policy_unexpected_sysfs_dev_block_mounts"
             ),
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"
