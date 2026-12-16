@@ -18,4 +18,3 @@ Notable user-facing changes are recorded here. Version `0.1.0` is the current re
 - Analysis findings describe recorded evidence or declared structural rules; they do not prove factual truth of model text.
 - Text redaction is best effort. The experimental untrusted-test sandbox remains disabled until its Linux attack suite is confirmed.
 - The trusted local test runner is not a sandbox and may access files and network resources available to the user.
-
