@@ -36,6 +36,7 @@ if sys.platform == "linux":
         _first_mountpoint_class,
         _is_empty_readonly_tmpfs,
         _empty_readonly_tmpfs_error,
+        _parse_mountinfo,
         _mountpoint_class,
     )
 
@@ -99,6 +100,19 @@ class MountpointClassificationTests(unittest.TestCase):
         )
         self.assertEqual(_empty_readonly_tmpfs_error(({"rw"}, "tmpfs", {"size": "0k"})), "flags")
         self.assertEqual(_empty_readonly_tmpfs_error(({"ro"}, "tmpfs", {"size": "1k"})), "size")
+
+    def test_mountinfo_keeps_mount_flags_separate_from_superblock_flags(self) -> None:
+        mountinfo = (
+            "36 25 0:32 / /sys/dev/block ro,nosuid,nodev,noexec,relatime "
+            "- tmpfs tmpfs rw,size=0k,mode=755\n"
+        )
+        record = _parse_mountinfo(mountinfo)["/sys/dev/block"]
+        options, filesystem, super_options = record
+
+        self.assertEqual(options, {"ro", "nosuid", "nodev", "noexec", "relatime"})
+        self.assertEqual(filesystem, "tmpfs")
+        self.assertEqual(super_options["size"], "0k")
+        self.assertTrue(_is_empty_readonly_tmpfs(record))
 
 
 class UntrustedSandboxBoundaryTests(unittest.TestCase):

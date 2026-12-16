@@ -150,8 +150,12 @@ class _PathBeneathAttr(ctypes.Structure):
 
 
 def _mount_records() -> dict[str, tuple[set[str], str, dict[str, str]]]:
+    return _parse_mountinfo(Path("/proc/self/mountinfo").read_text(encoding="utf-8"))
+
+
+def _parse_mountinfo(text: str) -> dict[str, tuple[set[str], str, dict[str, str]]]:
     mounts: dict[str, tuple[set[str], str, dict[str, str]]] = {}
-    for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         before, separator, after = line.partition(" - ")
         if not separator:
             continue
@@ -166,8 +170,6 @@ def _mount_records() -> dict[str, tuple[set[str], str, dict[str, str]]]:
             key, equals, value = option.partition("=")
             if equals:
                 super_options[key] = value
-            else:
-                options.add(key)
         mounts[mountpoint] = (options, details[0], super_options)
     return mounts
 
