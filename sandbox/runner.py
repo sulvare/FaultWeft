@@ -26,6 +26,7 @@ _ALLOWED_MOUNTPOINTS = {
     "/dev/mqueue",
     "/dev/null",
     "/dev/pts",
+    "/dev/random",
     "/dev/shm",
     "/etc/hostname",
     "/etc/resolv.conf",
@@ -356,6 +357,9 @@ def _verify_policy() -> None:
     null_device = Path("/dev/null")
     if not _is_expected_device_node(null_device, 1, 3):
         raise RuntimeError("unexpected device_null mount is present")
+    random_device = Path("/dev/random")
+    if not _is_expected_device_node(random_device, 1, 8):
+        raise RuntimeError("unexpected device_random mount is present")
     hugepages_path = Path("/dev/hugepages")
     hugepages_mount = mounts.get("/dev/hugepages")
     hugepages_exists = os.path.lexists(hugepages_path)
