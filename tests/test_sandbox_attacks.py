@@ -143,19 +143,6 @@ SAFE_SANDBOX_RESULT_STATUSES = {
     "invalid_timeout",
     "invalid_image",
 }
-SAFE_SANDBOX_RESULT_EXIT_CODES = {
-    "none",
-    "-9",
-    "-15",
-    "0",
-    "1",
-    "125",
-    "126",
-    "127",
-    "137",
-    "143",
-    "other",
-}
 
 
 def _diagnostic_test_name() -> str:
@@ -172,6 +159,8 @@ def _diagnostic_test_name() -> str:
 def _record_safe_result_status(result, *, record_diagnostic: bool) -> None:
     if not record_diagnostic or os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_RESULTS") != "1":
         return
+    if "::LinuxPodmanSandboxAttackTests::" not in os.environ.get("PYTEST_CURRENT_TEST", ""):
+        return
     diagnostics_path = os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE")
     if not diagnostics_path:
         return
@@ -185,9 +174,13 @@ def _record_safe_result_status(result, *, record_diagnostic: bool) -> None:
     raw_started = getattr(result, "started", None)
     started = "1" if raw_started is True else "0" if raw_started is False else "unknown"
     raw_exit_code = getattr(result, "exit_code", None)
-    exit_code = str(raw_exit_code) if type(raw_exit_code) is int else "none"
-    if exit_code not in SAFE_SANDBOX_RESULT_EXIT_CODES:
-        exit_code = "other"
+    exit_code = (
+        str(raw_exit_code)
+        if type(raw_exit_code) is int and -255 <= raw_exit_code <= 255
+        else "none"
+        if raw_exit_code is None
+        else "other"
+    )
 
     with Path(diagnostics_path).open("a", encoding="ascii") as diagnostics:
         diagnostics.write(
@@ -232,7 +225,7 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
                     "FAULTWEFT_SANDBOX_DIAGNOSTICS_RESULTS": "1",
                     "PYTEST_CURRENT_TEST": (
                         "tests/test_sandbox_attacks.py::"
-                        "SafeSandboxDiagnosticTests::"
+                        "LinuxPodmanSandboxAttackTests::"
                         "test_optional_status_diagnostic_is_normalized (call)"
                     ),
                 },
@@ -243,7 +236,7 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
         self.assertEqual(message, "status=failed")
         self.assertEqual(
             recorded,
-            "test_optional_status_diagnostic_is_normalized|result:failed:1:other\n",
+            "test_optional_status_diagnostic_is_normalized|result:failed:1:23\n",
         )
         self.assertNotIn("synthetic-secret", recorded)
 
