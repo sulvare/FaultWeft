@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
+import json
 import os
 from pathlib import Path
 import platform
+import re
 import resource
 import signal
 import socket
@@ -17,6 +20,11 @@ EXPECTED_MEMORY = "268435456"
 EXPECTED_PIDS = "32"
 EXPECTED_CPU = "100000 100000"
 EXPECTED_NOFILE = 64
+MAX_STAGE_FILES = 130
+MAX_STAGE_ENTRIES = 512
+MAX_STAGE_BYTES = 4 * 1024 * 1024 + 256 * 1024
+MAX_STAGE_MANIFEST_BYTES = 256 * 1024
+MAX_STAGE_DEPTH = 32
 # Podman masks or makes these built-in OCI paths read-only; other mounts fail closed.
 _ALLOWED_MOUNTPOINTS = {
     "/",
@@ -216,6 +224,110 @@ def _parse_mountinfo(text: str) -> dict[str, tuple[set[str], str, dict[str, str]
                 super_options[key] = value
         mounts[mountpoint] = (options, details[0], super_options)
     return mounts
+
+
+def _stage_manifest_digest(stage: Path) -> str:
+    """Hash the bounded staged tree without following links or accepting extra files."""
+    root_stat = os.lstat(stage)
+    if not stat.S_ISDIR(root_stat.st_mode):
+        raise ValueError("stage is not a directory")
+
+    entries: list[list[str | int]] = []
+    file_count = 0
+    total_bytes = 0
+    flags = os.O_RDONLY
+    for flag_name in ("O_CLOEXEC", "O_NOFOLLOW"):
+        flag = getattr(os, flag_name, None)
+        if not isinstance(flag, int) or isinstance(flag, bool):
+            raise ValueError("required stage file flags are unavailable")
+        flags |= flag
+
+    def visit(directory: Path, relative_parent: str, depth: int) -> None:
+        nonlocal file_count, total_bytes
+        if depth > MAX_STAGE_DEPTH:
+            raise ValueError("stage exceeds its depth limit")
+        before = os.lstat(directory)
+        if not stat.S_ISDIR(before.st_mode):
+            raise ValueError("stage contains a non-directory entry")
+        with os.scandir(directory) as children:
+            for child in children:
+                relative = f"{relative_parent}/{child.name}" if relative_parent else child.name
+                details = os.lstat(child.path)
+                if stat.S_ISDIR(details.st_mode):
+                    if len(entries) >= MAX_STAGE_ENTRIES:
+                        raise ValueError("stage exceeds its entry limit")
+                    entries.append([relative, "directory", stat.S_IMODE(details.st_mode)])
+                    visit(Path(child.path), relative, depth + 1)
+                    continue
+                if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
+                    raise ValueError("stage contains a linked or non-regular file")
+                if details.st_size > MAX_STAGE_BYTES - total_bytes:
+                    raise ValueError("stage exceeds its byte limit")
+                if file_count >= MAX_STAGE_FILES or len(entries) >= MAX_STAGE_ENTRIES:
+                    raise ValueError("stage exceeds its entry limit")
+                file_count += 1
+
+                descriptor = os.open(child.path, flags)
+                try:
+                    opened_stat = os.fstat(descriptor)
+                    if (
+                        not stat.S_ISREG(opened_stat.st_mode)
+                        or opened_stat.st_nlink != 1
+                        or (opened_stat.st_dev, opened_stat.st_ino, opened_stat.st_size)
+                        != (details.st_dev, details.st_ino, details.st_size)
+                    ):
+                        raise ValueError("stage changed while hashing")
+                    file_hash = hashlib.sha256()
+                    bytes_read = 0
+                    while True:
+                        chunk = os.read(descriptor, 64 * 1024)
+                        if not chunk:
+                            break
+                        bytes_read += len(chunk)
+                        if bytes_read > details.st_size:
+                            raise ValueError("stage changed while hashing")
+                        file_hash.update(chunk)
+                    final_stat = os.fstat(descriptor)
+                    if (
+                        bytes_read != details.st_size
+                        or (final_stat.st_dev, final_stat.st_ino, final_stat.st_size)
+                        != (details.st_dev, details.st_ino, details.st_size)
+                        or final_stat.st_mtime_ns != details.st_mtime_ns
+                        or final_stat.st_ctime_ns != details.st_ctime_ns
+                    ):
+                        raise ValueError("stage changed while hashing")
+                finally:
+                    os.close(descriptor)
+                entries.append(
+                    [
+                        relative,
+                        "file",
+                        stat.S_IMODE(details.st_mode),
+                        details.st_size,
+                        file_hash.hexdigest(),
+                    ]
+                )
+                total_bytes += bytes_read
+                if len(entries) > MAX_STAGE_ENTRIES:
+                    raise ValueError("stage exceeds its entry limit")
+        after = os.lstat(directory)
+        if (before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns) != (
+            after.st_dev,
+            after.st_ino,
+            after.st_mtime_ns,
+            after.st_ctime_ns,
+        ):
+            raise ValueError("stage changed while hashing")
+
+    visit(stage, "", 0)
+
+    entries.sort(key=lambda entry: str(entry[0]))
+    manifest = json.dumps(
+        {"version": 1, "entries": entries}, separators=(",", ":"), ensure_ascii=True
+    ).encode("ascii")
+    if len(manifest) > MAX_STAGE_MANIFEST_BYTES:
+        raise ValueError("stage manifest exceeds its size limit")
+    return hashlib.sha256(manifest).hexdigest()
 
 
 def _size_in_bytes(value: str) -> int | None:
@@ -440,16 +552,22 @@ def _verify_policy() -> None:
         raise RuntimeError("staged test files are writable")
     try:
         expected_stage_device = int(os.environ["FAULTWEFT_STAGE_DEVICE"])
-        expected_stage_inode = int(os.environ["FAULTWEFT_STAGE_INODE"])
+        expected_stage_manifest = os.environ["FAULTWEFT_STAGE_MANIFEST_SHA256"]
     except (KeyError, ValueError) as exc:
-        raise RuntimeError("expected stage identity is missing") from exc
+        raise RuntimeError("expected stage identity or manifest is missing") from exc
+    if re.fullmatch(r"[0-9a-f]{64}", expected_stage_manifest) is None:
+        raise RuntimeError("expected stage manifest digest is invalid")
     stage_stat = os.stat("/work", follow_symlinks=False)
     if not stat.S_ISDIR(stage_stat.st_mode):
         raise RuntimeError("staging mount is not a directory")
     if stage_stat.st_dev != expected_stage_device:
         raise RuntimeError("staging mount device does not match this run")
-    if stage_stat.st_ino != expected_stage_inode:
-        raise RuntimeError("staging mount inode does not match this run")
+    try:
+        observed_stage_manifest = _stage_manifest_digest(Path("/work"))
+    except (OSError, ValueError):
+        raise RuntimeError("staged content manifest could not be verified") from None
+    if observed_stage_manifest != expected_stage_manifest:
+        raise RuntimeError("staged content manifest does not match this run")
     if "/etc/hosts" in mounts:
         raise RuntimeError("host name data is mounted in the container")
     if "/opt/faultweft-image-volume" in mounts:

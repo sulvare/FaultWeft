@@ -111,6 +111,8 @@ SAFE_RUNNER_ERROR_CATEGORIES = {
     "runtime_policy_stage_type_invalid",
     "runtime_policy_stage_device_mismatch",
     "runtime_policy_stage_inode_mismatch",
+    "runtime_policy_stage_manifest_invalid",
+    "runtime_policy_stage_manifest_mismatch",
     "runtime_policy_hosts_mounted",
     "runtime_policy_image_volume_mounted",
     "runtime_policy_resolver_invalid",
@@ -618,7 +620,7 @@ def test_neighboring_host_file_is_not_visible():
             )
 
         self.assertEqual(result.status, "runner_error", _safe_result_message(result))
-        self.assertIn("runtime_exit_125", _safe_result_message(result))
+        self.assertIn("runtime_policy_stage_manifest_mismatch", _safe_result_message(result))
         self.assertTrue(result.started)
         self.assertEqual(result.exit_code, 125)
 

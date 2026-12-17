@@ -37,6 +37,11 @@ SandboxStatus = Literal[
 MAX_TEST_BYTES = 256 * 1024
 MAX_PACKAGE_FILES = 128
 MAX_PACKAGE_BYTES = 4 * 1024 * 1024
+MAX_STAGE_FILES = MAX_PACKAGE_FILES + 2
+MAX_STAGE_ENTRIES = 512
+MAX_STAGE_BYTES = MAX_PACKAGE_BYTES + MAX_TEST_BYTES
+MAX_STAGE_MANIFEST_BYTES = 256 * 1024
+MAX_STAGE_DEPTH = 32
 MAX_TEST_TIMEOUT_SECONDS = 300
 SANDBOX_PROFILE_LABEL = "org.faultweft.sandbox.profile"
 SANDBOX_PROFILE_VALUE = "linux-rootless-v1"
@@ -276,11 +281,22 @@ _RUNNER_POLICY_ERROR_MARKERS = (
     ("runtime_policy_unexpected_other_mounts", ("unexpected other mounts are present",)),
     ("runtime_policy_rootfs_writable", ("container root filesystem is writable",)),
     ("runtime_policy_stage_writable", ("staged test files are writable",)),
-    ("runtime_policy_stage_identity_missing", ("expected stage identity is missing",)),
+    (
+        "runtime_policy_stage_identity_missing",
+        ("expected stage identity is missing", "expected stage identity or manifest is missing"),
+    ),
     ("runtime_policy_stage_source_mismatch", ("staging mount source does not match this run",)),
     ("runtime_policy_stage_type_invalid", ("staging mount is not a directory",)),
     ("runtime_policy_stage_device_mismatch", ("staging mount device does not match this run",)),
     ("runtime_policy_stage_inode_mismatch", ("staging mount inode does not match this run",)),
+    ("runtime_policy_stage_manifest_invalid", ("expected stage manifest digest is invalid",)),
+    (
+        "runtime_policy_stage_manifest_mismatch",
+        (
+            "staged content manifest could not be verified",
+            "staged content manifest does not match this run",
+        ),
+    ),
     ("runtime_policy_hosts_mounted", ("host name data is mounted in the container",)),
     ("runtime_policy_image_volume_mounted", ("image-declared volume is mounted in the container",)),
     (
@@ -778,6 +794,107 @@ def _make_stage_writable(stage: Path) -> None:
             (current_path / directory_name).chmod(0o700)
 
 
+def _stage_manifest_digest(stage: Path) -> str:
+    """Hash the exact bounded tree exposed to the container, rejecting links and special files."""
+    root_stat = os.lstat(stage)
+    if not stat.S_ISDIR(root_stat.st_mode):
+        raise ValueError("sandbox stage is not a directory")
+
+    entries: list[list[str | int]] = []
+    file_count = 0
+    total_bytes = 0
+    flags = os.O_RDONLY
+    if os.name != "nt":
+        flags |= _required_open_flags("O_CLOEXEC", "O_NOFOLLOW")
+
+    def visit(directory: Path, relative_parent: str, depth: int) -> None:
+        nonlocal file_count, total_bytes
+        if depth > MAX_STAGE_DEPTH:
+            raise ValueError("sandbox stage exceeds its depth limit")
+        before = os.lstat(directory)
+        if not stat.S_ISDIR(before.st_mode):
+            raise ValueError("sandbox stage contains a non-directory entry")
+        with os.scandir(directory) as children:
+            for child in children:
+                relative = f"{relative_parent}/{child.name}" if relative_parent else child.name
+                details = os.lstat(child.path)
+                if stat.S_ISDIR(details.st_mode):
+                    if len(entries) >= MAX_STAGE_ENTRIES:
+                        raise ValueError("sandbox stage exceeds its entry limit")
+                    entries.append([relative, "directory", stat.S_IMODE(details.st_mode)])
+                    visit(Path(child.path), relative, depth + 1)
+                    continue
+                if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
+                    raise ValueError("sandbox stage contains a linked or non-regular file")
+                if details.st_size > MAX_STAGE_BYTES - total_bytes:
+                    raise ValueError("sandbox stage exceeds its byte limit")
+                if file_count >= MAX_STAGE_FILES or len(entries) >= MAX_STAGE_ENTRIES:
+                    raise ValueError("sandbox stage exceeds its entry limit")
+                file_count += 1
+
+                descriptor = os.open(child.path, flags)
+                try:
+                    opened_stat = os.fstat(descriptor)
+                    if (
+                        not stat.S_ISREG(opened_stat.st_mode)
+                        or opened_stat.st_nlink != 1
+                        or (opened_stat.st_dev, opened_stat.st_ino, opened_stat.st_size)
+                        != (details.st_dev, details.st_ino, details.st_size)
+                    ):
+                        raise ValueError("sandbox stage changed while hashing")
+                    file_hash = hashlib.sha256()
+                    bytes_read = 0
+                    while True:
+                        chunk = os.read(descriptor, 64 * 1024)
+                        if not chunk:
+                            break
+                        bytes_read += len(chunk)
+                        if bytes_read > details.st_size:
+                            raise ValueError("sandbox stage changed while hashing")
+                        file_hash.update(chunk)
+                    final_stat = os.fstat(descriptor)
+                    if (
+                        bytes_read != details.st_size
+                        or (final_stat.st_dev, final_stat.st_ino, final_stat.st_size)
+                        != (details.st_dev, details.st_ino, details.st_size)
+                        or final_stat.st_mtime_ns != details.st_mtime_ns
+                        or final_stat.st_ctime_ns != details.st_ctime_ns
+                    ):
+                        raise ValueError("sandbox stage changed while hashing")
+                finally:
+                    os.close(descriptor)
+                entries.append(
+                    [
+                        relative,
+                        "file",
+                        stat.S_IMODE(details.st_mode),
+                        details.st_size,
+                        file_hash.hexdigest(),
+                    ]
+                )
+                total_bytes += bytes_read
+                if len(entries) > MAX_STAGE_ENTRIES:
+                    raise ValueError("sandbox stage exceeds its entry limit")
+        after = os.lstat(directory)
+        if (before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns) != (
+            after.st_dev,
+            after.st_ino,
+            after.st_mtime_ns,
+            after.st_ctime_ns,
+        ):
+            raise ValueError("sandbox stage changed while hashing")
+
+    visit(stage, "", 0)
+
+    entries.sort(key=lambda entry: str(entry[0]))
+    manifest = json.dumps(
+        {"version": 1, "entries": entries}, separators=(",", ":"), ensure_ascii=True
+    ).encode("ascii")
+    if len(manifest) > MAX_STAGE_MANIFEST_BYTES:
+        raise ValueError("sandbox stage manifest exceeds its size limit")
+    return hashlib.sha256(manifest).hexdigest()
+
+
 def _execute_container(
     runtime: str,
     environment: dict[str, str],
@@ -788,6 +905,7 @@ def _execute_container(
 ) -> UntrustedTestResult:
     name = f"faultweft-test-{uuid.uuid4().hex}"
     stage_stat = stage.stat()
+    stage_manifest_digest = _stage_manifest_digest(stage)
     command = [
         runtime,
         f"--hooks-dir={environment['FAULTWEFT_PODMAN_HOOKS_DIR']}",
@@ -828,7 +946,7 @@ def _execute_container(
         "--env=PYTHONNOUSERSITE=1",
         "--env=PYTEST_DISABLE_PLUGIN_AUTOLOAD=1",
         f"--env=FAULTWEFT_STAGE_DEVICE={stage_stat.st_dev}",
-        f"--env=FAULTWEFT_STAGE_INODE={stage_stat.st_ino}",
+        f"--env=FAULTWEFT_STAGE_MANIFEST_SHA256={stage_manifest_digest}",
         "--entrypoint=/usr/local/bin/python",
         image_id.removeprefix("sha256:"),
         "-I",

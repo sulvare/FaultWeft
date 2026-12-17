@@ -25,6 +25,7 @@ from faultweft.sandbox import (
     _prepare_stage,
     _read_selected_test,
     _runtime_environment,
+    _stage_manifest_digest,
     _verify_runtime,
     _make_stage_read_only,
     _make_stage_writable,
@@ -43,6 +44,7 @@ if sys.platform == "linux":
         _is_readonly_empty_tmpfs,
         _parse_mountinfo,
         _mountpoint_class,
+        _stage_manifest_digest as _runner_stage_manifest_digest,
     )
 
 
@@ -59,6 +61,15 @@ _PREFLIGHT_SPEC.loader.exec_module(_PREFLIGHT)
 
 @unittest.skipUnless(sys.platform == "linux", "mountpoint checks require Linux")
 class MountpointClassificationTests(unittest.TestCase):
+    def test_host_and_embedded_runner_stage_manifests_match(self) -> None:
+        with tempfile.TemporaryDirectory() as stage_name:
+            stage = Path(stage_name)
+            (stage / "faultweft").mkdir()
+            (stage / "test_faultweft_case.py").write_text("assert True\n", encoding="ascii")
+            (stage / "faultweft" / "__init__.py").write_text("VALUE = 1\n", encoding="ascii")
+
+            self.assertEqual(_stage_manifest_digest(stage), _runner_stage_manifest_digest(stage))
+
     def test_mountpoint_classes_are_fixed(self) -> None:
         cases = {
             "/proc/custom": "procfs",
@@ -235,6 +246,55 @@ class MountpointClassificationTests(unittest.TestCase):
 
 
 class UntrustedSandboxBoundaryTests(unittest.TestCase):
+    def test_stage_manifest_binds_paths_and_contents(self) -> None:
+        with tempfile.TemporaryDirectory() as stage_name:
+            stage = Path(stage_name)
+            selected = stage / "test_faultweft_case.py"
+            selected.write_bytes(b"def test_approved(): pass\n")
+            original = _stage_manifest_digest(stage)
+
+            self.assertEqual(_stage_manifest_digest(stage), original)
+            selected.write_bytes(b"def test_changed(): pass\n")
+            self.assertNotEqual(_stage_manifest_digest(stage), original)
+            selected.write_bytes(b"def test_approved(): pass\n")
+            (stage / "neighbor-secret.txt").write_bytes(b"synthetic")
+            self.assertNotEqual(_stage_manifest_digest(stage), original)
+
+    def test_stage_manifest_rejects_hardlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as stage_name:
+            stage = Path(stage_name)
+            original = stage / "test_faultweft_case.py"
+            original.write_bytes(b"def test_approved(): pass\n")
+            try:
+                os.link(original, stage / "linked.py")
+            except OSError:
+                self.skipTest("hard-link creation is unavailable")
+
+            with self.assertRaises(ValueError):
+                _stage_manifest_digest(stage)
+
+    def test_stage_manifest_rejects_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as stage_name:
+            stage = Path(stage_name)
+            original = stage / "test_faultweft_case.py"
+            original.write_bytes(b"def test_approved(): pass\n")
+            try:
+                (stage / "linked.py").symlink_to(original)
+            except OSError:
+                self.skipTest("symlink creation is unavailable")
+
+            with self.assertRaises(ValueError):
+                _stage_manifest_digest(stage)
+
+    @unittest.skipUnless(os.name == "posix", "FIFO creation requires POSIX")
+    def test_stage_manifest_rejects_special_files(self) -> None:
+        with tempfile.TemporaryDirectory() as stage_name:
+            stage = Path(stage_name)
+            os.mkfifo(stage / "test_faultweft_case.py")
+
+            with self.assertRaises(ValueError):
+                _stage_manifest_digest(stage)
+
     @unittest.skipUnless(os.name == "posix", "directory mode checks require POSIX")
     def test_readonly_stage_keeps_private_parent_unreadable(self) -> None:
         with tempfile.TemporaryDirectory(prefix="faultweft-private-stage-") as temp_name:
@@ -341,6 +401,15 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ),
             "FaultWeft sandbox policy check failed: staging mount inode does not match this run": (
                 "runtime_policy_stage_inode_mismatch"
+            ),
+            "FaultWeft sandbox policy check failed: expected stage manifest digest is invalid": (
+                "runtime_policy_stage_manifest_invalid"
+            ),
+            "FaultWeft sandbox policy check failed: staged content manifest does not match this run": (
+                "runtime_policy_stage_manifest_mismatch"
+            ),
+            "FaultWeft sandbox policy check failed: staged content manifest could not be verified": (
+                "runtime_policy_stage_manifest_mismatch"
             ),
             "FaultWeft sandbox policy check failed: seccomp syscall filter is missing": (
                 "runtime_policy_seccomp_missing"
@@ -728,6 +797,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as stage_name:
             stage = Path(stage_name)
             stage_details = stage.stat()
+            stage_manifest_digest = _stage_manifest_digest(stage)
             with (
                 patch("faultweft.sandbox.subprocess.Popen", return_value=_Process()) as start,
                 patch("faultweft.sandbox._remove_container", return_value=True),
@@ -766,7 +836,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         run_mount = next(mount for mount in tmpfs_mounts if mount.startswith("--tmpfs=/run:"))
         self.assertIn("mode=0755", run_mount)
         self.assertIn(f"--env=FAULTWEFT_STAGE_DEVICE={stage_details.st_dev}", command)
-        self.assertIn(f"--env=FAULTWEFT_STAGE_INODE={stage_details.st_ino}", command)
+        self.assertIn(f"--env=FAULTWEFT_STAGE_MANIFEST_SHA256={stage_manifest_digest}", command)
         self.assertEqual(command[-5], IMAGE_ID.removeprefix("sha256:"))
 
     def test_runner_error_exposes_safe_reason_without_runtime_output(self) -> None:
