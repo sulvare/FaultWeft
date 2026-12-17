@@ -18,9 +18,10 @@
 
 **Осталось**
 
-- Черновой PR #18: GitHub Actions run IDs `50183357702` и `50183413738` прошли Python 3.11/3.12, macOS CLI и Windows CLI на commit `a547919`.
-- Tag workflow ещё не запускался; чистая установка именно из опубликованных GitHub Release assets не проверена.
+- PR #18 слит в `main` (commit `707b071`). Main CI run [#50184265905](https://github.com/sulvare/FaultWeft/actions/runs/50184265905) прошёл Python 3.11/3.12, macOS CLI и Windows CLI.
+- Tag `v0.1.0` указывает на этот commit. Release workflow [#50184491243](https://github.com/sulvare/FaultWeft/actions/runs/50184491243) собрал wheel и source archive, загрузил их в draft, скачал обратно, проверил `SHA256SUMS` и чистую установку обоих артефактов.
 - Релиз 0.1.0 не опубликован. Владелец должен вручную проверить и опубликовать draft; при текущей private-видимости он будет доступен только участникам репозитория.
+- Чистая установка из уже опубликованной release-страницы ещё не выполнена; GitHub Actions проверил те же артефакты в draft до публикации.
 - Защита `main` технически не включена; действует только добровольный ручной процесс.
 
 ## 2026-12-17 — Этапы 10, 11 и 13 перенесены в main
