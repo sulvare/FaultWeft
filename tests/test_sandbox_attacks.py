@@ -151,6 +151,13 @@ SAFE_SANDBOX_FAILURE_KINDS = {
     "pytest_internal_import_error",
     "pytest_internal_os_error",
     "pytest_internal_permission_error",
+    "pytest_internal_permission_error_cgroup",
+    "pytest_internal_permission_error_tmp",
+    "pytest_internal_permission_error_work",
+    "pytest_internal_permission_error_proc",
+    "pytest_internal_permission_error_runtime",
+    "pytest_internal_permission_error_home",
+    "pytest_internal_permission_error_other",
     "pytest_internal_runtime_error",
     "pytest_internal_attribute_error",
     "pytest_internal_type_error",
@@ -178,10 +185,33 @@ def _safe_pytest_failure_kind(result) -> str:
     if "internalerror" not in output.casefold():
         return "pytest_internal_error"
 
+    if re.search(r"\bpermissionerror\s*:", output, flags=re.IGNORECASE):
+        match = re.search(
+            r"PermissionError:\s*\[Errno\s+\d+\]\s+Permission denied:\s*['\"]([^'\"\n]+)",
+            output,
+            flags=re.IGNORECASE,
+        )
+        if match is None:
+            return "pytest_internal_permission_error"
+        path = match.group(1).replace("\\", "/")
+        safe_prefixes = (
+            ("/sys/fs/cgroup/", "cgroup"),
+            ("/tmp/", "tmp"),
+            ("/work/", "work"),
+            ("/proc/", "proc"),
+            ("/usr/local/", "runtime"),
+            ("/home/", "home"),
+            ("/root/", "home"),
+        )
+        bucket = next(
+            (name for prefix, name in safe_prefixes if path.startswith(prefix)),
+            "other",
+        )
+        return f"pytest_internal_permission_error_{bucket}"
+
     known_errors = (
         ("modulenotfounderror", "pytest_internal_import_error"),
         ("importerror", "pytest_internal_import_error"),
-        ("permissionerror", "pytest_internal_permission_error"),
         ("assertionerror", "pytest_internal_assertion_error"),
         ("attributeerror", "pytest_internal_attribute_error"),
         ("runtimeerror", "pytest_internal_runtime_error"),
@@ -265,7 +295,10 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
             status = "failed"
             started = True
             exit_code = 3
-            stdout = "INTERNALERROR> RuntimeError: generated test failure"
+            stdout = (
+                "INTERNALERROR> PermissionError: [Errno 13] Permission denied: "
+                "'/sys/fs/cgroup/cpu.stat'"
+            )
             stderr = "synthetic-secret must not be recorded"
 
         with tempfile.TemporaryDirectory() as directory:
@@ -288,7 +321,7 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
         self.assertEqual(message, "status=failed")
         self.assertEqual(
             recorded,
-            "test_optional_status_diagnostic_is_normalized|result:failed:1:3:pytest_internal_runtime_error\n",
+            "test_optional_status_diagnostic_is_normalized|result:failed:1:3:pytest_internal_permission_error_cgroup\n",
         )
         self.assertNotIn("synthetic-secret", recorded)
 
