@@ -908,48 +908,6 @@ def test_process_tree_does_not_end():
         )
         return {name for name in listing.stdout.splitlines() if name.startswith("faultweft-test-")}
 
-    def test_symlink_escape_is_rejected_before_process_start(self) -> None:
-        outside = self.base / "outside.py"
-        outside.write_text("def test_noop(): pass\n", encoding="utf-8")
-        linked = self.root / "test_link.py"
-        try:
-            linked.symlink_to(outside)
-        except (OSError, NotImplementedError):
-            self.skipTest("symlink creation is unavailable")
-
-        with patch("faultweft.sandbox.subprocess.Popen") as process_start:
-            result = run_untrusted_test(
-                linked,
-                untrusted_root=self.root,
-                image_id=self.image_id,
-                approved_image_id=self.image_id,
-                expected_sha256=hashlib.sha256(outside.read_bytes()).hexdigest(),
-                approved=True,
-            )
-
-        self.assertEqual(result.status, "invalid_path", _safe_result_message(result))
-        self.assertFalse(result.started)
-        process_start.assert_not_called()
-
-    def test_parent_traversal_is_rejected_before_process_start(self) -> None:
-        outside = self.base / "outside.py"
-        outside.write_text("def test_noop(): pass\n", encoding="utf-8")
-        traversal = self.root / ".." / "outside.py"
-
-        with patch("faultweft.sandbox.subprocess.Popen") as process_start:
-            result = run_untrusted_test(
-                traversal,
-                untrusted_root=self.root,
-                image_id=self.image_id,
-                approved_image_id=self.image_id,
-                expected_sha256=hashlib.sha256(outside.read_bytes()).hexdigest(),
-                approved=True,
-            )
-
-        self.assertEqual(result.status, "invalid_path", _safe_result_message(result))
-        self.assertFalse(result.started)
-        process_start.assert_not_called()
-
 
 if __name__ == "__main__":
     unittest.main()

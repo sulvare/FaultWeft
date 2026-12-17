@@ -490,6 +490,42 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _read_selected_test(root / ".." / "outside.py", root)
 
+    @unittest.skipUnless(
+        sys.platform == "linux" and hasattr(os, "getuid") and os.getuid() != 0,
+        "API path checks require an unprivileged Linux process",
+    )
+    def test_api_rejects_symlink_and_parent_escape_before_process_start(self) -> None:
+        with tempfile.TemporaryDirectory() as parent_name:
+            parent = Path(parent_name)
+            root = parent / "untrusted"
+            root.mkdir()
+            outside = parent / "outside.py"
+            source = b"def test_noop(): pass\n"
+            outside.write_bytes(source)
+            linked = root / "test_link.py"
+            linked.symlink_to(outside)
+
+            for candidate in (linked, root / ".." / "outside.py"):
+                with self.subTest(candidate=candidate.name):
+                    with (
+                        patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True),
+                        patch("faultweft.sandbox.shutil.which", return_value="podman"),
+                        patch("faultweft.sandbox._verify_runtime", return_value=True),
+                        patch("faultweft.sandbox.subprocess.Popen") as process_start,
+                    ):
+                        result = run_untrusted_test(
+                            candidate,
+                            untrusted_root=root,
+                            image_id=IMAGE_ID,
+                            approved_image_id=IMAGE_ID,
+                            expected_sha256=hashlib.sha256(source).hexdigest(),
+                            approved=True,
+                        )
+
+                    self.assertEqual(result.status, "invalid_path")
+                    self.assertFalse(result.started)
+                    process_start.assert_not_called()
+
     def test_podman_uses_private_empty_default_mount_configuration(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             config_file, config_home = _prepare_runtime_config(Path(temp_name))
