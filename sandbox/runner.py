@@ -24,6 +24,7 @@ _ALLOWED_MOUNTPOINTS = {
     "/dev/full",
     "/dev/hugepages",
     "/dev/mqueue",
+    "/dev/null",
     "/dev/pts",
     "/dev/shm",
     "/etc/hostname",
@@ -315,6 +316,17 @@ def _hugepages_mask_is_verified(
     return path_exists and _is_readonly_empty_tmpfs(mount, directory_empty=directory_empty)
 
 
+def _is_expected_device_node(path: Path, major: int, minor: int) -> bool:
+    try:
+        device_stat = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISCHR(device_stat.st_mode) and (
+        os.major(device_stat.st_rdev),
+        os.minor(device_stat.st_rdev),
+    ) == (major, minor)
+
+
 def _verify_policy() -> None:
     if platform.machine().lower() not in {"x86_64", "amd64"}:
         raise RuntimeError("sandbox backend is only verified on x86_64")
@@ -339,13 +351,11 @@ def _verify_policy() -> None:
         if mask_error is not None:
             raise RuntimeError(f"unexpected sysfs_dev_block_root_{mask_error} mounts are present")
     full_device = Path("/dev/full")
-    if full_device.exists():
-        full_stat = full_device.stat()
-        if not stat.S_ISCHR(full_stat.st_mode) or (
-            os.major(full_stat.st_rdev),
-            os.minor(full_stat.st_rdev),
-        ) != (1, 3):
-            raise RuntimeError("unexpected device_full mount is present")
+    if not _is_expected_device_node(full_device, 1, 3):
+        raise RuntimeError("unexpected device_full mount is present")
+    null_device = Path("/dev/null")
+    if not _is_expected_device_node(null_device, 1, 3):
+        raise RuntimeError("unexpected device_null mount is present")
     hugepages_path = Path("/dev/hugepages")
     hugepages_mount = mounts.get("/dev/hugepages")
     hugepages_exists = os.path.lexists(hugepages_path)

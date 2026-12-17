@@ -4,11 +4,11 @@
 
 ## 2026-12-17 — sandbox и подготовка релиза
 
-- Закрыты два замечания повторного security review: `/dev/hugepages` не проходит без наблюдаемого безопасного состояния; неизвестные имена `/dev/*` сводятся к фиксированной диагностике. Новые boundary-тесты и конечный CI allowlist добавлены. `SANDBOX_BACKEND_VERIFIED` остаётся `False`.
-- Локально: pytest — 376 passed, 24 skipped, 168 subtests; Ruff lint/format, mypy для `src` и Linux runner, compileall и `git diff --check` прошли. Windows-прогон не заменяет Linux Podman attack CI.
+- Исправлены замечания security review: `/dev/hugepages` принимается только при наблюдаемом безопасном состоянии; `/dev/null` и замаскированный `/dev/full` проверяются через `lstat` на устройство 1:3; неизвестные `/dev/*` сводятся к фиксированной диагностике. Новые boundary-тесты добавлены, независимый повторный review не нашёл блокеров. `SANDBOX_BACKEND_VERIFIED` остаётся `False`.
+- Локально: pytest — 376 passed, 26 skipped, 168 subtests; Ruff lint/format, mypy для `src` и Linux runner, compileall и `git diff --check` прошли. Точечная проверка sandbox: 42 unittest, 22 пропуска Linux-only на Windows. Windows-прогон не заменяет Linux Podman attack CI.
 - Локально собраны wheel и sdist версии 0.1.0; проверены SHA-256, чистая установка обоих архивов, CLI `--help` и Apache-2.0 metadata. GitHub Release ещё не создавался; релизный workflow ожидает проверки в Actions.
 - Добавлены `docs/USER_GUIDE.md`, `CHANGELOG.md`, issue/PR-шаблоны и tag-triggered release workflow.
-- Linux CI run [#49937935198](https://github.com/sulvare/FaultWeft/actions/runs/49937935198) прошёл Python и Windows/macOS jobs; обычные Linux sandbox runs всё ещё блокируются неизвестным mount в `/dev`. `/dev/hugepages` проверен на обычных запусках; его категория осталась только в dedicated mask test. Per-test диагностические имена очищаются. Добавлены фиксированные категории стандартных `/dev` устройств и вложенного неизвестного mount, не разрешая сами mount; новый Linux run ещё не проверен.
+- Linux CI run [#49939561930](https://github.com/sulvare/FaultWeft/actions/runs/49939561930) прошёл Python 3.11/3.12, Windows/macOS и сборку Linux образа, но attack suite не прошёл: обычные сценарии упираются в mount `/dev/null`. `/dev/hugepages` остался только в отдельной проверке маски. Ветка допускает `/dev/null` только при `lstat` major 1/minor 3; новый Linux run ещё не проверил изменение. Сырые mount-пути в CI сводке не показываются.
 - Provenance sandbox-образа не закрыт: private GitHub attestations требуют Enterprise Cloud; публичная Sigstore запись раскрыла бы identity репозитория. Приватность репозитория не менялась.
 - Остаются зелёный Linux attack CI, проверка доверенного происхождения образа и финальное security review; до них sandbox остаётся заблокирован. Защита `main` и публичный релиз блокируются текущей private-видимостью/планом GitHub; публичность или платный план не менялись.
 

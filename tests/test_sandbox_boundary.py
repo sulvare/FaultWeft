@@ -33,10 +33,12 @@ from faultweft.sandbox import (
 
 if sys.platform == "linux":
     from sandbox.runner import (
+        _ALLOWED_MOUNTPOINTS,
         _first_mountpoint_class,
         _is_empty_readonly_tmpfs,
         _empty_readonly_tmpfs_error,
         _hugepages_mask_is_verified,
+        _is_expected_device_node,
         _is_readonly_empty_tmpfs,
         _parse_mountinfo,
         _mountpoint_class,
@@ -106,6 +108,37 @@ class MountpointClassificationTests(unittest.TestCase):
 
     def test_multiple_classes_use_fixed_priority(self) -> None:
         self.assertEqual(_first_mountpoint_class({"/sys/custom", "/proc/custom"}), "procfs")
+
+    def test_only_the_expected_null_character_device_is_accepted(self) -> None:
+        expected = SimpleNamespace(st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(1, 3))
+        wrong_device = SimpleNamespace(st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(1, 7))
+        regular_file = SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_rdev=os.makedev(1, 3))
+        symlink = SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_rdev=os.makedev(1, 3))
+
+        for node, accepted in (
+            (expected, True),
+            (wrong_device, False),
+            (regular_file, False),
+            (symlink, False),
+        ):
+            with self.subTest(accepted=accepted, mode=node.st_mode):
+                with patch("sandbox.runner.os.lstat", return_value=node):
+                    self.assertEqual(_is_expected_device_node(Path("/dev/null"), 1, 3), accepted)
+
+        with patch("sandbox.runner.os.lstat", side_effect=FileNotFoundError):
+            self.assertFalse(_is_expected_device_node(Path("/dev/null"), 1, 3))
+
+        masked_full = SimpleNamespace(st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(1, 3))
+        unmasked_full = SimpleNamespace(st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(1, 7))
+        with patch("sandbox.runner.os.lstat", return_value=masked_full):
+            self.assertTrue(_is_expected_device_node(Path("/dev/full"), 1, 3))
+        with patch("sandbox.runner.os.lstat", return_value=unmasked_full):
+            self.assertFalse(_is_expected_device_node(Path("/dev/full"), 1, 3))
+
+    def test_only_the_checked_null_device_is_added_to_mount_allowlist(self) -> None:
+        self.assertIn("/dev/null", _ALLOWED_MOUNTPOINTS)
+        self.assertNotIn("/dev/random", _ALLOWED_MOUNTPOINTS)
+        self.assertNotIn("/dev/tty", _ALLOWED_MOUNTPOINTS)
 
     def test_only_empty_readonly_tmpfs_is_accepted_for_podman_block_mask(self) -> None:
         self.assertTrue(_is_empty_readonly_tmpfs(({"ro"}, "tmpfs", {"size": "0k"})))
