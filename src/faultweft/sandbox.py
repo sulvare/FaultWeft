@@ -201,6 +201,30 @@ _RUNNER_POLICY_ERROR_MARKERS = (
         ("unexpected device_console mounts are present",),
     ),
     (
+        "runtime_policy_unexpected_device_kmsg_mounts",
+        ("unexpected device_kmsg mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_null_mounts",
+        ("unexpected device_null mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_random_mounts",
+        ("unexpected device_random mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_tty_mounts",
+        ("unexpected device_tty mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_urandom_mounts",
+        ("unexpected device_urandom mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_zero_mounts",
+        ("unexpected device_zero mounts are present",),
+    ),
+    (
         "runtime_policy_unexpected_device_mqueue_mounts",
         ("unexpected device_mqueue mounts are present",),
     ),
@@ -220,6 +244,10 @@ _RUNNER_POLICY_ERROR_MARKERS = (
     (
         "runtime_policy_unexpected_device_other_mounts",
         ("unexpected device_other mounts are present",),
+    ),
+    (
+        "runtime_policy_unexpected_device_other_nested_mounts",
+        ("unexpected device_other_nested mounts are present",),
     ),
     ("runtime_policy_unexpected_device_mounts", ("unexpected device mounts are present",)),
     ("runtime_policy_unexpected_config_mounts", ("unexpected config mounts are present",)),
@@ -260,12 +288,19 @@ _SAFE_DEVICE_MOUNT_CLASSES = frozenset(
         "device_pts_nested",
         "device_ptmx",
         "device_console",
+        "device_kmsg",
+        "device_null",
+        "device_random",
+        "device_tty",
+        "device_urandom",
+        "device_zero",
         "device_mqueue",
         "device_mqueue_nested",
         "device_shm",
         "device_shm_nested",
         "device_hugepages",
         "device_other",
+        "device_other_nested",
     }
 )
 # Keep the public API closed until the real Linux attack job is green.

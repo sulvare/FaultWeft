@@ -57,11 +57,17 @@ _ALLOWED_MOUNTPOINTS = {
 }
 _DEVICE_MOUNT_CLASSES = {
     "console": "device_console",
+    "kmsg": "device_kmsg",
     "hugepages": "device_hugepages",
     "mqueue": "device_mqueue",
+    "null": "device_null",
     "pts": "device_pts",
     "ptmx": "device_ptmx",
+    "random": "device_random",
     "shm": "device_shm",
+    "tty": "device_tty",
+    "urandom": "device_urandom",
+    "zero": "device_zero",
 }
 _DEVICE_NESTED_MOUNT_CLASSES = {
     "mqueue": "device_mqueue_nested",
@@ -114,11 +120,18 @@ _MOUNTPOINT_CLASS_ORDER = (
     "device_pts_nested",
     "device_ptmx",
     "device_console",
+    "device_kmsg",
+    "device_null",
+    "device_random",
+    "device_tty",
+    "device_urandom",
+    "device_zero",
     "device_mqueue",
     "device_mqueue_nested",
     "device_shm",
     "device_shm_nested",
     "device_hugepages",
+    "device_other_nested",
     "device_other",
     "device",
     "config",
@@ -229,7 +242,7 @@ def _mountpoint_class(path: str) -> str:
             return _DEVICE_MOUNT_CLASSES[child]
         if len(parts) == 2 and child in _DEVICE_NESTED_MOUNT_CLASSES:
             return _DEVICE_NESTED_MOUNT_CLASSES[child]
-        return "device_other"
+        return "device_other_nested" if len(parts) > 1 else "device_other"
     for prefix, category in _MOUNTPOINT_CLASSES:
         if path == prefix or path.startswith(prefix + "/"):
             return category
@@ -238,7 +251,11 @@ def _mountpoint_class(path: str) -> str:
 
 def _first_mountpoint_class(paths: set[str]) -> str:
     classes = {_mountpoint_class(path) for path in paths}
-    ordered = [category for category in _MOUNTPOINT_CLASS_ORDER if category != "device_other"]
+    ordered = [
+        category
+        for category in _MOUNTPOINT_CLASS_ORDER
+        if category not in {"device_other", "device_other_nested"}
+    ]
     for category in ordered:
         if category in classes:
             return category
