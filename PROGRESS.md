@@ -5,8 +5,9 @@
 ## 2026-12-17 — sandbox и подготовка релиза
 
 - Ветка заменяет сравнение inode на ограниченный SHA-256-манифест staging-дерева. Runner до импорта сверяет пути, типы, права, размеры и содержимое; лишние файлы, ссылки и специальные файлы отклоняются. Проверки read-only, типа и устройства mount сохранены. Linux attack CI ещё должен проверить это изменение; `SANDBOX_BACKEND_VERIFIED` остаётся `False`.
-- Локально: pytest — 378 passed, 30 skipped, 179 subtests; Ruff lint/format, mypy для `src` и Linux runner, compileall и `git diff --check` прошли. Linux-only staging проверки требуют выполнения в CI.
-- Последний завершённый CI run [#50144905393](https://github.com/sulvare/FaultWeft/actions/runs/50144905393): Python 3.11/3.12 и Windows/macOS CLI прошли; единственная реальная Linux sandbox категория — `runtime_policy_stage_inode_mismatch`. Сигнал `/dev/hugepages` был создан синтетическим диагностическим тестом; тест изолирован от общего CI summary.
+- Локально: pytest — 379 passed, 30 skipped, 179 subtests; Ruff lint/format, mypy для `src` и Linux runner, compileall и `git diff --check` прошли. Linux-only staging проверки требуют выполнения в CI.
+- Wheel и sdist пересобраны; чистые установки в отдельных окружениях и запуск `faultweft --help` прошли.
+- Последний завершённый CI run [#50148452746](https://github.com/sulvare/FaultWeft/actions/runs/50148452746): Python 3.11/3.12 и Windows/macOS CLI прошли; Linux job сообщил `runtime_policy_stage_manifest_mismatch`. Ожидаемый тест подмены `/work` мог записать эту категорию в общий CI summary; следующий run проверит патч изоляции.
 
 - Исправлены замечания security review: `/dev/hugepages` принимается только при наблюдаемом безопасном состоянии; `/dev/null`, `/dev/tty` и маскированный `/dev/full` проверяются как 1:3; `/dev/random`, `/dev/urandom` и `/dev/zero` принимаются только как char devices 1:8, 1:9 и 1:5. Неизвестные узлы запрещены. `SANDBOX_BACKEND_VERIFIED` остаётся `False`.
 - Локально: pytest — 376 passed, 26 skipped, 171 subtests; Ruff lint/format, mypy для `src` и Linux runner, compileall и `git diff --check` прошли. Точечная проверка sandbox: 42 unittest, 22 пропуска Linux-only на Windows. Windows-прогон не заменяет Linux Podman attack CI.

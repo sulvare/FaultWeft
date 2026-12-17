@@ -134,7 +134,7 @@ SAFE_RUNNER_ERROR_CATEGORIES = {
 }
 
 
-def _safe_result_message(result) -> str:
+def _safe_result_message(result, *, record_diagnostic: bool = True) -> str:
     """Expose only the result status and allowlisted sandbox error categories."""
     if result.status != "runner_error":
         return f"status={result.status}"
@@ -147,7 +147,7 @@ def _safe_result_message(result) -> str:
     if categories:
         message += "; runner_error_categories=" + ",".join(categories)
         diagnostics_path = os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE")
-        if diagnostics_path:
+        if diagnostics_path and record_diagnostic:
             raw_test_name = (
                 os.environ.get("PYTEST_CURRENT_TEST", "")
                 .split("::")[-1]
@@ -198,6 +198,25 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
             "test_runner_error_message_contains_only_allowlisted_categories|runtime_exit_125\n",
         )
         self.assertNotIn("synthetic-secret", message)
+
+    def test_expected_manifest_rejection_can_skip_global_diagnostics(self) -> None:
+        class Result:
+            status = "runner_error"
+            stderr = (
+                "Sandbox status or cleanup could not be verified "
+                "(runtime_exit_125,runtime_policy_stage_manifest_mismatch)"
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            diagnostics_path = Path(directory) / "shared-categories.txt"
+            with patch.dict(
+                os.environ,
+                {"FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE": str(diagnostics_path)},
+            ):
+                message = _safe_result_message(Result(), record_diagnostic=False)
+
+            self.assertIn("runtime_policy_stage_manifest_mismatch", message)
+            self.assertFalse(diagnostics_path.exists())
 
     def test_device_mount_diagnostic_exposes_only_normalized_category(self) -> None:
         class Result:
@@ -619,8 +638,9 @@ def test_neighboring_host_file_is_not_visible():
                 approved=True,
             )
 
-        self.assertEqual(result.status, "runner_error", _safe_result_message(result))
-        self.assertIn("runtime_policy_stage_manifest_mismatch", _safe_result_message(result))
+        safe_message = _safe_result_message(result, record_diagnostic=False)
+        self.assertEqual(result.status, "runner_error", safe_message)
+        self.assertIn("runtime_policy_stage_manifest_mismatch", safe_message)
         self.assertTrue(result.started)
         self.assertEqual(result.exit_code, 125)
 
