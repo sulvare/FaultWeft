@@ -41,6 +41,7 @@ if sys.platform == "linux":
         _hugepages_mask_error,
         _hugepages_mask_is_verified,
         _is_expected_device_node,
+        _landlock_path_rules,
         _is_readonly_empty_tmpfs,
         _parse_mountinfo,
         _mountpoint_class,
@@ -69,6 +70,21 @@ class MountpointClassificationTests(unittest.TestCase):
             (stage / "faultweft" / "__init__.py").write_text("VALUE = 1\n", encoding="ascii")
 
             self.assertEqual(_stage_manifest_digest(stage), _runner_stage_manifest_digest(stage))
+
+    def test_landlock_writes_are_limited_to_temporary_paths_and_null_sink(self) -> None:
+        from sandbox.runner import LANDLOCK_ACCESS_FS_WRITE_FILE
+
+        rules = {
+            path: (access, is_directory) for path, access, is_directory in _landlock_path_rules()
+        }
+        writable_device_paths = {
+            path
+            for path, (access, _) in rules.items()
+            if path.startswith("/dev/") and access & LANDLOCK_ACCESS_FS_WRITE_FILE
+        }
+
+        self.assertEqual(writable_device_paths, {"/dev/null", "/dev/shm"})
+        self.assertFalse(rules["/dev/null"][1])
 
     def test_mountpoint_classes_are_fixed(self) -> None:
         cases = {

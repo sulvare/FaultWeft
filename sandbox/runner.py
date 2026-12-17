@@ -618,6 +618,23 @@ def _syscall(number: int, *arguments: object) -> int:
     return result
 
 
+def _landlock_path_rules() -> tuple[tuple[str, int, bool], ...]:
+    """Return the bounded Landlock paths, access bits, and path kinds."""
+    return (
+        ("/", _LANDLOCK_READ_ONLY, True),
+        ("/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE, True),
+        ("/var/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE, True),
+        ("/run", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE, True),
+        ("/dev/shm", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE, True),
+        # subprocess.DEVNULL must be writable; this grants no access to other devices.
+        (
+            "/dev/null",
+            LANDLOCK_ACCESS_FS_WRITE_FILE,
+            False,
+        ),
+    )
+
+
 def _apply_landlock() -> None:
     """Restrict test file changes to the four bounded temporary mounts."""
     if len(tuple(Path("/proc/self/task").iterdir())) != 1:
@@ -647,19 +664,15 @@ def _apply_landlock() -> None:
         ctypes.sizeof(ruleset_attr),
         ctypes.c_uint(0),
     )
-    allowed_paths = [
-        ("/", _LANDLOCK_READ_ONLY),
-        ("/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
-        ("/var/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
-        ("/run", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
-        ("/dev/shm", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
-    ]
     descriptors: list[int] = []
     try:
-        for path, access in allowed_paths:
+        for path, access, is_directory in _landlock_path_rules():
+            flags = os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW
+            if is_directory:
+                flags |= os.O_DIRECTORY
             descriptor = os.open(
                 path,
-                os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW,
+                flags,
             )
             descriptors.append(descriptor)
             rule = _PathBeneathAttr(allowed_access=access, parent_fd=descriptor)

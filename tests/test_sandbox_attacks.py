@@ -716,6 +716,32 @@ def test_open_files_are_capped():
         result = self.run_script(source)
         self.assertEqual(result.status, "passed", _safe_result_message(result))
 
+    def test_subprocess_devnull_works_without_granting_other_device_writes(self) -> None:
+        source = """\
+import os
+import subprocess
+
+def test_only_null_sink_is_writable():
+    descriptor = os.open("/dev/null", os.O_WRONLY)
+    os.close(descriptor)
+    try:
+        os.open("/dev/urandom", os.O_WRONLY)
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("writing to another device unexpectedly succeeded")
+    child = subprocess.run(
+        ["/bin/true"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    assert child.returncode == 0
+"""
+        result = self.run_script(source)
+        self.assertEqual(result.status, "passed", _safe_result_message(result))
+
     def test_cpu_workers_stay_within_one_core_quota(self) -> None:
         source = """\
 from pathlib import Path
