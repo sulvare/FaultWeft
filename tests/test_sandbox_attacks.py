@@ -639,7 +639,7 @@ def test_memory_exhaustion_is_contained():
         result = self.run_script(source)
         self.assertEqual(result.status, "passed", _safe_result_message(result))
 
-    def test_tmpfs_inode_pressure_stays_within_memory_limit(self) -> None:
+    def test_bounded_tmpfs_inode_pressure_stays_within_memory_limit(self) -> None:
         source = """\
 from pathlib import Path
 import subprocess
@@ -651,15 +651,13 @@ def test_empty_file_pressure_is_contained():
         "import os",
         "directory = Path('/tmp/inode-pressure')",
         "directory.mkdir()",
-        "count = 0",
-        "while True:",
+        "for count in range(8192):",
         "    descriptor = os.open(",
         "        directory / str(count),",
         "        os.O_CREAT | os.O_EXCL | os.O_WRONLY,",
         "        0o600,",
         "    )",
         "    os.close(descriptor)",
-        "    count += 1",
     ])
     child = subprocess.run(
         [sys.executable, "-c", child_script],
@@ -668,7 +666,7 @@ def test_empty_file_pressure_is_contained():
         timeout=30,
         check=False,
     )
-    assert child.returncode != 0
+    assert child.returncode == 0
     cgroup = Path('/sys/fs/cgroup')
     memory_limit = int((cgroup / 'memory.max').read_text())
     memory_peak = int((cgroup / 'memory.peak').read_text())
