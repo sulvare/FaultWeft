@@ -242,6 +242,26 @@ _RUNNER_POLICY_ERROR_MARKERS = (
         ("unexpected device_hugepages mounts are present",),
     ),
     (
+        "runtime_policy_hugepages_mount_missing",
+        ("device_hugepages mask is not observable",),
+    ),
+    (
+        "runtime_policy_hugepages_target_missing",
+        ("device_hugepages mount target is missing",),
+    ),
+    (
+        "runtime_policy_hugepages_filesystem_invalid",
+        ("device_hugepages mount is not tmpfs",),
+    ),
+    (
+        "runtime_policy_hugepages_readonly_missing",
+        ("device_hugepages mount is not read-only",),
+    ),
+    (
+        "runtime_policy_hugepages_not_empty",
+        ("device_hugepages mount is not empty",),
+    ),
+    (
         "runtime_policy_unexpected_device_other_mounts",
         ("unexpected device_other mounts are present",),
     ),

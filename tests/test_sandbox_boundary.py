@@ -37,6 +37,7 @@ if sys.platform == "linux":
         _first_mountpoint_class,
         _is_empty_readonly_tmpfs,
         _empty_readonly_tmpfs_error,
+        _hugepages_mask_error,
         _hugepages_mask_is_verified,
         _is_expected_device_node,
         _is_readonly_empty_tmpfs,
@@ -196,6 +197,29 @@ class MountpointClassificationTests(unittest.TestCase):
         )
         self.assertFalse(_hugepages_mask_is_verified(mount, path_exists=True))
 
+    def test_hugepages_mask_errors_are_specific_and_safe(self) -> None:
+        readonly_tmpfs = ({"ro"}, "tmpfs", {"size": "64k"})
+        self.assertEqual(
+            _hugepages_mask_error(None, path_exists=True),
+            "mount_missing",
+        )
+        self.assertEqual(
+            _hugepages_mask_error(readonly_tmpfs, path_exists=False),
+            "target_missing",
+        )
+        self.assertEqual(
+            _hugepages_mask_error(({"ro"}, "hugetlbfs", {}), path_exists=True),
+            "filesystem_invalid",
+        )
+        self.assertEqual(
+            _hugepages_mask_error(({"rw"}, "tmpfs", {}), path_exists=True),
+            "readonly_missing",
+        )
+        self.assertEqual(
+            _hugepages_mask_error(readonly_tmpfs, path_exists=True, directory_empty=False),
+            "not_empty",
+        )
+
     def test_mountinfo_keeps_mount_flags_separate_from_superblock_flags(self) -> None:
         mountinfo = (
             "36 25 0:32 / /sys/dev/block ro,nosuid,nodev,noexec,relatime "
@@ -287,6 +311,21 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             ),
             "FaultWeft sandbox policy check failed: unexpected device_hugepages mounts are present": (
                 "runtime_policy_unexpected_device_hugepages_mounts"
+            ),
+            "FaultWeft sandbox policy check failed: device_hugepages mask is not observable": (
+                "runtime_policy_hugepages_mount_missing"
+            ),
+            "FaultWeft sandbox policy check failed: device_hugepages mount target is missing": (
+                "runtime_policy_hugepages_target_missing"
+            ),
+            "FaultWeft sandbox policy check failed: device_hugepages mount is not tmpfs": (
+                "runtime_policy_hugepages_filesystem_invalid"
+            ),
+            "FaultWeft sandbox policy check failed: device_hugepages mount is not read-only": (
+                "runtime_policy_hugepages_readonly_missing"
+            ),
+            "FaultWeft sandbox policy check failed: device_hugepages mount is not empty": (
+                "runtime_policy_hugepages_not_empty"
             ),
             "FaultWeft sandbox policy check failed: unexpected device_customer-token mounts are present": (
                 "runtime_policy_unexpected_device_other_mounts"

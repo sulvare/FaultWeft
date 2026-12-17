@@ -309,15 +309,40 @@ def _is_readonly_empty_tmpfs(
     return filesystem == "tmpfs" and "ro" in options and "rw" not in options and directory_empty
 
 
+def _hugepages_mask_error(
+    mount: tuple[set[str], str, dict[str, str]] | None,
+    *,
+    path_exists: bool,
+    directory_empty: bool = False,
+) -> str | None:
+    if mount is None:
+        return None if not path_exists else "mount_missing"
+    if not path_exists:
+        return "target_missing"
+    options, filesystem, _ = mount
+    if filesystem != "tmpfs":
+        return "filesystem_invalid"
+    if "ro" not in options or "rw" in options:
+        return "readonly_missing"
+    if not directory_empty:
+        return "not_empty"
+    return None
+
+
 def _hugepages_mask_is_verified(
     mount: tuple[set[str], str, dict[str, str]] | None,
     *,
     path_exists: bool,
     directory_empty: bool = False,
 ) -> bool:
-    if mount is None:
-        return not path_exists
-    return path_exists and _is_readonly_empty_tmpfs(mount, directory_empty=directory_empty)
+    return (
+        _hugepages_mask_error(
+            mount,
+            path_exists=path_exists,
+            directory_empty=directory_empty,
+        )
+        is None
+    )
 
 
 def _is_expected_device_node(path: Path, major: int, minor: int) -> bool:
@@ -385,12 +410,20 @@ def _verify_policy() -> None:
             hugepages_empty = False
     else:
         hugepages_empty = False
-    if not _hugepages_mask_is_verified(
+    hugepages_error = _hugepages_mask_error(
         hugepages_mount,
         path_exists=hugepages_exists,
         directory_empty=hugepages_empty,
-    ):
-        raise RuntimeError("unexpected device_hugepages mount is present")
+    )
+    if hugepages_error is not None:
+        hugepages_messages = {
+            "mount_missing": "device_hugepages mask is not observable",
+            "target_missing": "device_hugepages mount target is missing",
+            "filesystem_invalid": "device_hugepages mount is not tmpfs",
+            "readonly_missing": "device_hugepages mount is not read-only",
+            "not_empty": "device_hugepages mount is not empty",
+        }
+        raise RuntimeError(hugepages_messages[hugepages_error])
     unexpected_mountpoints = set(mounts) - _ALLOWED_MOUNTPOINTS
     if unexpected_mountpoints:
         if "/etc/hosts" in unexpected_mountpoints:
