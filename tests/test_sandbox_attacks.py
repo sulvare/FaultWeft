@@ -158,6 +158,10 @@ SAFE_SANDBOX_FAILURE_KINDS = {
     "pytest_internal_permission_error_runtime",
     "pytest_internal_permission_error_home",
     "pytest_internal_permission_error_device",
+    "pytest_internal_permission_error_device_null",
+    "pytest_internal_permission_error_device_tty",
+    "pytest_internal_permission_error_device_pts",
+    "pytest_internal_permission_error_device_other",
     "pytest_internal_permission_error_run",
     "pytest_internal_permission_error_var",
     "pytest_internal_permission_error_opt",
@@ -202,6 +206,14 @@ def _safe_pytest_failure_kind(result) -> str:
         if match is None:
             return "pytest_internal_permission_error"
         path = match.group(1).replace("\\", "/")
+        if path.startswith("/dev/"):
+            device_name = path.removeprefix("/dev/").split("/", 1)[0]
+            device_bucket = {
+                "null": "null",
+                "tty": "tty",
+                "pts": "pts",
+            }.get(device_name, "other")
+            return f"pytest_internal_permission_error_device_{device_bucket}"
         safe_prefixes = (
             ("/sys/fs/cgroup/", "cgroup"),
             ("/tmp/", "tmp"),
@@ -305,6 +317,27 @@ def _safe_result_message(result, *, record_diagnostic: bool = True) -> str:
 
 
 class SafeSandboxDiagnosticTests(unittest.TestCase):
+    def test_device_permission_diagnostic_uses_only_allowlisted_device_class(self) -> None:
+        class Result:
+            exit_code = 3
+            stdout = (
+                "INTERNALERROR> PermissionError: [Errno 13] Permission denied: "
+                "'/dev/null'\nsynthetic-secret"
+            )
+
+        self.assertEqual(
+            _safe_pytest_failure_kind(Result()),
+            "pytest_internal_permission_error_device_null",
+        )
+
+        Result.stdout = (
+            "INTERNALERROR> PermissionError: [Errno 13] Permission denied: '/dev/customer-token'"
+        )
+        self.assertEqual(
+            _safe_pytest_failure_kind(Result()),
+            "pytest_internal_permission_error_device_other",
+        )
+
     def test_optional_status_diagnostic_is_normalized(self) -> None:
         class Result:
             status = "failed"
@@ -661,6 +694,7 @@ def test_flood_output():
     def test_file_descriptor_exhaustion_is_limited(self) -> None:
         source = """\
 import os
+import errno
 
 def test_open_files_are_capped():
     descriptors = []
@@ -669,7 +703,8 @@ def test_open_files_are_capped():
         for _ in range(128):
             try:
                 descriptors.append(os.open("/dev/null", os.O_RDONLY))
-            except OSError:
+            except OSError as exc:
+                assert exc.errno in {errno.EMFILE, errno.ENFILE}
                 reached_limit = True
                 break
         assert reached_limit
