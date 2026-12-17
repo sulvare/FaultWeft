@@ -206,9 +206,29 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
                 "runtime_policy_unexpected_device_customer-token_mounts)"
             )
 
-        message = _safe_result_message(Result())
+        with tempfile.TemporaryDirectory() as directory:
+            diagnostics_path = Path(directory) / "safe-categories.txt"
+            with patch.dict(
+                os.environ,
+                {
+                    "FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE": str(diagnostics_path),
+                    "PYTEST_CURRENT_TEST": (
+                        "tests/test_sandbox_attacks.py::"
+                        "SafeSandboxDiagnosticTests::"
+                        "test_device_mount_diagnostic_exposes_only_normalized_category (call)"
+                    ),
+                },
+            ):
+                message = _safe_result_message(Result())
+            recorded = diagnostics_path.read_text(encoding="ascii")
+
         self.assertIn("runtime_policy_unexpected_device_hugepages_mounts", message)
         self.assertNotIn("customer-token", message)
+        self.assertEqual(
+            recorded,
+            "test_device_mount_diagnostic_exposes_only_normalized_category|"
+            "runtime_policy_unexpected_device_hugepages_mounts\n",
+        )
 
 
 @unittest.skipUnless(
