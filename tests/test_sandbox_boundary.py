@@ -294,6 +294,15 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             "FaultWeft sandbox policy check failed: no-new-privileges setting is missing": (
                 "runtime_policy_no_new_privileges_missing"
             ),
+            "FaultWeft sandbox policy check failed: staging mount is not a directory": (
+                "runtime_policy_stage_type_invalid"
+            ),
+            "FaultWeft sandbox policy check failed: staging mount device does not match this run": (
+                "runtime_policy_stage_device_mismatch"
+            ),
+            "FaultWeft sandbox policy check failed: staging mount inode does not match this run": (
+                "runtime_policy_stage_inode_mismatch"
+            ),
             "FaultWeft sandbox policy check failed: seccomp syscall filter is missing": (
                 "runtime_policy_seccomp_missing"
             ),

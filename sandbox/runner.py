@@ -411,12 +411,12 @@ def _verify_policy() -> None:
     except (KeyError, ValueError) as exc:
         raise RuntimeError("expected stage identity is missing") from exc
     stage_stat = os.stat("/work", follow_symlinks=False)
-    if (
-        not stat.S_ISDIR(stage_stat.st_mode)
-        or stage_stat.st_dev != expected_stage_device
-        or stage_stat.st_ino != expected_stage_inode
-    ):
-        raise RuntimeError("staging mount source does not match this run")
+    if not stat.S_ISDIR(stage_stat.st_mode):
+        raise RuntimeError("staging mount is not a directory")
+    if stage_stat.st_dev != expected_stage_device:
+        raise RuntimeError("staging mount device does not match this run")
+    if stage_stat.st_ino != expected_stage_inode:
+        raise RuntimeError("staging mount inode does not match this run")
     if "/etc/hosts" in mounts:
         raise RuntimeError("host name data is mounted in the container")
     if "/opt/faultweft-image-volume" in mounts:

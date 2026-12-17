@@ -258,6 +258,9 @@ _RUNNER_POLICY_ERROR_MARKERS = (
     ("runtime_policy_stage_writable", ("staged test files are writable",)),
     ("runtime_policy_stage_identity_missing", ("expected stage identity is missing",)),
     ("runtime_policy_stage_source_mismatch", ("staging mount source does not match this run",)),
+    ("runtime_policy_stage_type_invalid", ("staging mount is not a directory",)),
+    ("runtime_policy_stage_device_mismatch", ("staging mount device does not match this run",)),
+    ("runtime_policy_stage_inode_mismatch", ("staging mount inode does not match this run",)),
     ("runtime_policy_hosts_mounted", ("host name data is mounted in the container",)),
     ("runtime_policy_image_volume_mounted", ("image-declared volume is mounted in the container",)),
     (
