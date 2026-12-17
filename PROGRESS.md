@@ -6,10 +6,11 @@
 
 - Устранил отказ дочерних процессов: Landlock теперь разрешает запись только в проверенный `/dev/null`; запись в `/dev/urandom` проверяется как запрещённая. Тест файловых дескрипторов теперь засчитывает только `EMFILE`/`ENFILE`, а тест нагрузки tmpfs создаёт фиксированное число файлов, не провоцируя OOM-убийство контейнера.
 - Проверка отклонения symlink/traversal перенесена в boundary-тесты с замоканным Podman; она проверяет API-ответ и отсутствие запуска процесса.
-- GitHub Actions run [#50170395544](https://github.com/sulvare/FaultWeft/actions/runs/50170395544) на commit `248b751`: Linux sandbox suite, Python 3.11/3.12 и Windows/macOS CLI прошли.
+- GitHub Actions run [#50171129693](https://github.com/sulvare/FaultWeft/actions/runs/50171129693) на commit `ddc444f`: Linux sandbox suite, Python 3.11/3.12 и Windows/macOS CLI прошли.
 - Локально: pytest — 381 passed, 31 skipped, 179 subtests; Ruff, mypy для `src` и Linux runner, `git diff --check` прошли. На Windows Linux-only attack сценарии пропускаются.
 - Происхождение образа не подтверждено криптографически; независимый review кода пока предварительный и не может быть финальным до проверки доверенной подписи/attestation. `SANDBOX_BACKEND_VERIFIED = False`.
-- Ближайший шаг: подключить signer, защищённый вне workflow репозитория, добавить проверку подписи точного image digest, затем повторить Linux suite и заказать итоговый независимый security review.
+- GitHub Enterprise не покупаем. Зафиксирован бесплатный вариант: сохранить OCI archive в Actions artifacts, владелец вручную проверяет commit/workflow и подписывает statement Ed25519-ключом вне GitHub. Закрытый ключ не создан и не хранится в проекте; signing/verifying pipeline пока не реализован.
+- Ближайшие шаги для запуска недоверенных тестов: экспортировать OCI archive и statement из Linux CI; добавить verifier с проверками подписи, commit, build-file hashes и image/archive digest; добавить тесты отказа для отсутствующей/неверной подписи; прогнать attack suite на том же подписанном archive; получить финальный независимый security review. До этого доступен только запуск доверенных тестов через `run-test`, sandbox остаётся заблокирован.
 
 ## 2026-12-17 — sandbox и подготовка релиза
 
