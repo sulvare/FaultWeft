@@ -282,6 +282,8 @@ Copyright 2026 FaultWeft contributors. Unless a file or component states otherwi
 
 ## Project documentation
 
+- [User guide: installation, first run, CLI and release checks](docs/USER_GUIDE.md)
+- [Changelog](CHANGELOG.md)
 - [Full product and engineering specification](docs/PROJECT_SPECIFICATION.md)
 - [Codex master implementation prompt](docs/CODEX_MASTER_PROMPT.md)
 - [Current architecture](ARCHITECTURE.md)

@@ -39,7 +39,14 @@ Copy this section for each component actually used.
 
 ## Current status
 
-No third-party source code has been copied into FaultWeft. `pytest` is declared only in the optional `dev` extra (`pytest>=8.0`); `langchain` and `langchain-core` are declared only in the optional `langchain` extra. None is a base runtime dependency. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
+No third-party source code has been copied into FaultWeft. `pytest` is declared only in the optional `dev` extra (`pytest>=8.0`); `langchain` and `langchain-core` are declared only in the optional `langchain` extra. None is a base runtime dependency. The release workflow also uses `build` as a CI-only tool; it is not installed with FaultWeft. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
+
+### PyPA build 1.6.1 — release-only build tool
+
+- Source: [pypa/build](https://github.com/pypa/build); package: [PyPI build 1.6.1](https://pypi.org/project/build/1.6.1/).
+- License: MIT.
+- Use: build the release wheel and source archive in `.github/workflows/release.yml`; this tool is not installed with FaultWeft and is not a runtime dependency.
+- Version and license checked on 2026-12-18; the workflow pins version `1.6.1`.
 
 ### pytest — optional development/test dependency
 
