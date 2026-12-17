@@ -383,6 +383,8 @@ jobs:
           print(summary, end="")
           for category in ordered:
               print(f"::error title=Linux sandbox runner::{category}")
+          for test_name in failed_tests:
+              print(f"::error title=Linux sandbox test::{test_name}")
           PY
           exit "$pytest_status"
 
