@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import socket
 import sys
@@ -143,6 +144,18 @@ SAFE_SANDBOX_RESULT_STATUSES = {
     "invalid_timeout",
     "invalid_image",
 }
+SAFE_SANDBOX_FAILURE_KINDS = {
+    "none",
+    "pytest_internal_error",
+    "pytest_internal_assertion_error",
+    "pytest_internal_import_error",
+    "pytest_internal_os_error",
+    "pytest_internal_permission_error",
+    "pytest_internal_runtime_error",
+    "pytest_internal_attribute_error",
+    "pytest_internal_type_error",
+    "pytest_internal_value_error",
+}
 
 
 def _diagnostic_test_name() -> str:
@@ -154,6 +167,30 @@ def _diagnostic_test_name() -> str:
         if raw_test_name.isascii() and raw_test_name.isidentifier()
         else "unknown_test"
     )
+
+
+def _safe_pytest_failure_kind(result) -> str:
+    if getattr(result, "exit_code", None) != 3:
+        return "none"
+    stderr = getattr(result, "stderr", "")
+    if not isinstance(stderr, str) or "internalerror" not in stderr.casefold():
+        return "pytest_internal_error"
+
+    known_errors = (
+        ("modulenotfounderror", "pytest_internal_import_error"),
+        ("importerror", "pytest_internal_import_error"),
+        ("permissionerror", "pytest_internal_permission_error"),
+        ("assertionerror", "pytest_internal_assertion_error"),
+        ("attributeerror", "pytest_internal_attribute_error"),
+        ("runtimeerror", "pytest_internal_runtime_error"),
+        ("typeerror", "pytest_internal_type_error"),
+        ("valueerror", "pytest_internal_value_error"),
+        ("oserror", "pytest_internal_os_error"),
+    )
+    for exception_name, safe_kind in known_errors:
+        if re.search(rf"\b{exception_name}\s*:", stderr, flags=re.IGNORECASE):
+            return safe_kind
+    return "pytest_internal_error"
 
 
 def _record_safe_result_status(result, *, record_diagnostic: bool) -> None:
@@ -181,10 +218,22 @@ def _record_safe_result_status(result, *, record_diagnostic: bool) -> None:
         if raw_exit_code is None
         else "other"
     )
+    failure_kind = _safe_pytest_failure_kind(result)
+    if failure_kind not in SAFE_SANDBOX_FAILURE_KINDS:
+        failure_kind = "none"
 
     with Path(diagnostics_path).open("a", encoding="ascii") as diagnostics:
         diagnostics.write(
-            _diagnostic_test_name() + "|result:" + status + ":" + started + ":" + exit_code + "\n"
+            _diagnostic_test_name()
+            + "|result:"
+            + status
+            + ":"
+            + started
+            + ":"
+            + exit_code
+            + ":"
+            + failure_kind
+            + "\n"
         )
 
 
@@ -213,8 +262,8 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
         class Result:
             status = "failed"
             started = True
-            exit_code = 23
-            stderr = "synthetic-secret must not be recorded"
+            exit_code = 3
+            stderr = "INTERNALERROR> RuntimeError: synthetic-secret must not be recorded"
 
         with tempfile.TemporaryDirectory() as directory:
             diagnostics_path = Path(directory) / "safe-status.txt"
@@ -236,7 +285,7 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
         self.assertEqual(message, "status=failed")
         self.assertEqual(
             recorded,
-            "test_optional_status_diagnostic_is_normalized|result:failed:1:23\n",
+            "test_optional_status_diagnostic_is_normalized|result:failed:1:3:pytest_internal_runtime_error\n",
         )
         self.assertNotIn("synthetic-secret", recorded)
 
