@@ -2,6 +2,15 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
+## 2026-12-18 — Linux sandbox CI
+
+- Устранил отказ дочерних процессов: Landlock теперь разрешает запись только в проверенный `/dev/null`; запись в `/dev/urandom` проверяется как запрещённая. Тест файловых дескрипторов теперь засчитывает только `EMFILE`/`ENFILE`, а тест нагрузки tmpfs создаёт фиксированное число файлов, не провоцируя OOM-убийство контейнера.
+- Проверка отклонения symlink/traversal перенесена в boundary-тесты с замоканным Podman; она проверяет API-ответ и отсутствие запуска процесса.
+- GitHub Actions run [#50170395544](https://github.com/sulvare/FaultWeft/actions/runs/50170395544) на commit `248b751`: Linux sandbox suite, Python 3.11/3.12 и Windows/macOS CLI прошли.
+- Локально: pytest — 381 passed, 31 skipped, 179 subtests; Ruff, mypy для `src` и Linux runner, `git diff --check` прошли. На Windows Linux-only attack сценарии пропускаются.
+- Происхождение образа не подтверждено криптографически; независимый review кода пока предварительный и не может быть финальным до проверки доверенной подписи/attestation. `SANDBOX_BACKEND_VERIFIED = False`.
+- Ближайший шаг: подключить signer, защищённый вне workflow репозитория, добавить проверку подписи точного image digest, затем повторить Linux suite и заказать итоговый независимый security review.
+
 ## 2026-12-17 — sandbox и подготовка релиза
 
 - Ветка заменяет сравнение inode на ограниченный SHA-256-манифест staging-дерева. Runner до импорта сверяет пути, типы, права, размеры и содержимое; лишние файлы, ссылки и специальные файлы отклоняются. Проверки read-only, типа и устройства mount сохранены. Linux attack CI ещё должен проверить это изменение; `SANDBOX_BACKEND_VERIFIED` остаётся `False`.

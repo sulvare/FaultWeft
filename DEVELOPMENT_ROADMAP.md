@@ -111,8 +111,8 @@
 ### 12. Изолировать недоверенные тесты
 
 - [x] Описать модель угроз и fail-closed границу Linux/Podman в `docs/THREAT_MODEL_SANDBOX.md`; обычный локальный runner по-прежнему обозначен только как runner для доверенного кода.
-- [ ] Проверить в Linux CI ограничения сети, файловой системы, дочерних процессов, времени и памяти. В текущем run [#170](https://github.com/sulvare/FaultWeft/actions/runs/50152983564) прошли Python 3.11/3.12 и Windows; macOS job ожидает runner, Linux sandbox suite завершился ошибкой. Run ещё выполняется. Доступные аннотации не назвали тест или причину; API журналов CI отвечает 403. Commit `462f73d` изолировал ожидаемый отказ теста подмены `/work`, но это не устранило Linux-сбой. SHA-256-манифест `/work` сохраняет проверки типа, устройства и read-only mount.
-- [ ] Закрыть проверку происхождения sandbox-образа, получить зелёный атакующий CI и итоговое независимое security review. Private attestation GitHub требует Enterprise Cloud, а публичная Sigstore запись раскрыла бы identity закрытого репозитория. До доступного доверенного механизма держать `SANDBOX_BACKEND_VERIFIED = False`.
+- [x] Проверить в Linux CI ограничения сети, файловой системы, дочерних процессов, времени и памяти. Run [#50170395544](https://github.com/sulvare/FaultWeft/actions/runs/50170395544) для commit `248b751` прошёл Linux sandbox attack suite, Python 3.11/3.12, Windows и macOS CLI. Отдельная проверка API отклоняет symlink и traversal без запуска процесса.
+- [ ] Подтвердить происхождение sandbox-образа подписью/attestation доверенного сборщика, затем повторно пройти Linux attack CI и провести итоговое независимое security review. Сейчас сверяются только image ID и метка профиля; они не подтверждают автора или исходный код сборки. По [правилам GitHub](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) attestation для private-репозитория требует Enterprise Cloud; нужен отдельный signer и проверка его ключа. До закрытия этих условий держать `SANDBOX_BACKEND_VERIFIED = False`.
 
 ### 13. Проверить качество и масштабирование
 
