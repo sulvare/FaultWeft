@@ -112,7 +112,7 @@
 ### 12. Изолировать недоверенные тесты
 
 - [x] Описать модель угроз и fail-closed границу Linux/Podman в `docs/THREAT_MODEL_SANDBOX.md`; обычный локальный runner по-прежнему обозначен только как runner для доверенного кода.
-- [ ] Проверить в Linux CI ограничения сети, файловой системы, дочерних процессов, времени и памяти. Run [#50136203064](https://github.com/sulvare/FaultWeft/actions/runs/50136203064) прошёл Python 3.11/3.12 и Windows/macOS CLI, но attack suite остановился на `/dev/tty`. Рабочая ветка маскирует `/dev/tty` устройством `/dev/null` и проверяет `lstat` 1:3; следующий Linux run должен подтвердить это, остальные неожиданные mounts остаются запрещены.
+- [ ] Проверить в Linux CI ограничения сети, файловой системы, дочерних процессов, времени и памяти. Run [#50137256191](https://github.com/sulvare/FaultWeft/actions/runs/50137256191) прошёл Python 3.11/3.12 и Windows CLI, но attack suite остановился на `/dev/urandom`; macOS job ожидает runner. Ветка допускает `/dev/urandom` только как char device 1:9; `/dev/tty` маскируется в `/dev/null` (1:3). Следующий Linux run должен подтвердить это; неизвестные mounts запрещены.
 - [ ] Закрыть проверку происхождения sandbox-образа, получить зелёный атакующий CI и итоговое независимое security review. Private attestation GitHub требует Enterprise Cloud, а публичная Sigstore запись раскрыла бы identity закрытого репозитория. До доступного доверенного механизма держать `SANDBOX_BACKEND_VERIFIED = False`.
 
 ### 13. Проверить качество и масштабирование
