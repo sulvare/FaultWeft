@@ -172,8 +172,10 @@ def _diagnostic_test_name() -> str:
 def _safe_pytest_failure_kind(result) -> str:
     if getattr(result, "exit_code", None) != 3:
         return "none"
+    stdout = getattr(result, "stdout", "")
     stderr = getattr(result, "stderr", "")
-    if not isinstance(stderr, str) or "internalerror" not in stderr.casefold():
+    output = "\n".join(value for value in (stdout, stderr) if isinstance(value, str))
+    if "internalerror" not in output.casefold():
         return "pytest_internal_error"
 
     known_errors = (
@@ -188,7 +190,7 @@ def _safe_pytest_failure_kind(result) -> str:
         ("oserror", "pytest_internal_os_error"),
     )
     for exception_name, safe_kind in known_errors:
-        if re.search(rf"\b{exception_name}\s*:", stderr, flags=re.IGNORECASE):
+        if re.search(rf"\b{exception_name}\s*:", output, flags=re.IGNORECASE):
             return safe_kind
     return "pytest_internal_error"
 
@@ -263,7 +265,8 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
             status = "failed"
             started = True
             exit_code = 3
-            stderr = "INTERNALERROR> RuntimeError: synthetic-secret must not be recorded"
+            stdout = "INTERNALERROR> RuntimeError: generated test failure"
+            stderr = "synthetic-secret must not be recorded"
 
         with tempfile.TemporaryDirectory() as directory:
             diagnostics_path = Path(directory) / "safe-status.txt"
