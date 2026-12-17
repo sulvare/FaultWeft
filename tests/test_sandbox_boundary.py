@@ -141,12 +141,17 @@ class MountpointClassificationTests(unittest.TestCase):
             self.assertTrue(_is_expected_device_node(Path("/dev/random"), 1, 8))
         with patch("sandbox.runner.os.lstat", return_value=null_device):
             self.assertFalse(_is_expected_device_node(Path("/dev/random"), 1, 8))
+        with patch("sandbox.runner.os.lstat", return_value=null_device):
+            self.assertTrue(_is_expected_device_node(Path("/dev/tty"), 1, 3))
+        tty_device = SimpleNamespace(st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(5, 0))
+        with patch("sandbox.runner.os.lstat", return_value=tty_device):
+            self.assertFalse(_is_expected_device_node(Path("/dev/tty"), 1, 3))
 
     def test_only_the_checked_null_device_is_added_to_mount_allowlist(self) -> None:
         self.assertIn("/dev/null", _ALLOWED_MOUNTPOINTS)
         self.assertIn("/dev/random", _ALLOWED_MOUNTPOINTS)
+        self.assertIn("/dev/tty", _ALLOWED_MOUNTPOINTS)
         self.assertNotIn("/dev/urandom", _ALLOWED_MOUNTPOINTS)
-        self.assertNotIn("/dev/tty", _ALLOWED_MOUNTPOINTS)
 
     def test_only_empty_readonly_tmpfs_is_accepted_for_podman_block_mask(self) -> None:
         self.assertTrue(_is_empty_readonly_tmpfs(({"ro"}, "tmpfs", {"size": "0k"})))
@@ -681,6 +686,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         command = start.call_args.args[0]
         self.assertIn("--hooks-dir=/tmp/faultweft-empty-hooks", command)
         self.assertIn("--security-opt=mask=/dev/full", command)
+        self.assertIn("--security-opt=mask=/dev/tty", command)
         self.assertEqual(command[2], "run")
         tmpfs_mounts = [argument for argument in command if argument.startswith("--tmpfs=")]
         self.assertEqual(len(tmpfs_mounts), 5)

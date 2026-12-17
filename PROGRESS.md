@@ -4,11 +4,11 @@
 
 ## 2026-12-17 — sandbox и подготовка релиза
 
-- Исправлены замечания security review: `/dev/hugepages` принимается только при наблюдаемом безопасном состоянии; `/dev/null` и замаскированный `/dev/full` проверяются через `lstat` на устройство 1:3; неизвестные `/dev/*` сводятся к фиксированной диагностике. Новые boundary-тесты добавлены, независимый повторный review не нашёл блокеров. `SANDBOX_BACKEND_VERIFIED` остаётся `False`.
+- Исправлены замечания security review: `/dev/hugepages` принимается только при наблюдаемом безопасном состоянии; `/dev/null`, `/dev/tty` и замаскированный `/dev/full` проверяются на устройство 1:3; `/dev/tty` дополнительно маскируется. Неизвестные `/dev/*` сводятся к фиксированной диагностике. Новые boundary-тесты добавлены, независимый повторный review не нашёл блокеров. `SANDBOX_BACKEND_VERIFIED` остаётся `False`.
 - Локально: pytest — 376 passed, 26 skipped, 168 subtests; Ruff lint/format, mypy для `src` и Linux runner, compileall и `git diff --check` прошли. Точечная проверка sandbox: 42 unittest, 22 пропуска Linux-only на Windows. Windows-прогон не заменяет Linux Podman attack CI.
 - Локально собраны wheel и sdist версии 0.1.0; проверены SHA-256, чистая установка обоих архивов, CLI `--help` и Apache-2.0 metadata. GitHub Release ещё не создавался; релизный workflow ожидает проверки в Actions.
 - Добавлены `docs/USER_GUIDE.md`, `CHANGELOG.md`, issue/PR-шаблоны и tag-triggered release workflow.
-- Linux CI run [#49941437930](https://github.com/sulvare/FaultWeft/actions/runs/49941437930) прошёл Python 3.11/3.12, Windows/macOS CLI и сборку образа, но attack suite не прошёл из-за mount `/dev/random`. Ветка проверяет `/dev/null` и маску `/dev/full` как 1:3, `/dev/random` как 1:8; новый Linux run ещё не проверил изменение. В CI не печатаются сырые пути.
+- Linux CI run [#50136203064](https://github.com/sulvare/FaultWeft/actions/runs/50136203064) прошёл Python 3.11/3.12 и Windows/macOS CLI, но attack suite остановился на mount `/dev/tty`. В текущей ветке путь маскируется и проверяется как `/dev/null` (1:3); новый run ожидается. Сырые пути не печатаются.
 - Provenance sandbox-образа не закрыт: private GitHub attestations требуют Enterprise Cloud; публичная Sigstore запись раскрыла бы identity репозитория. Приватность репозитория не менялась.
 - Остаются зелёный Linux attack CI, проверка доверенного происхождения образа и финальное security review; до них sandbox остаётся заблокирован. Защита `main` и публичный релиз блокируются текущей private-видимостью/планом GitHub; публичность или платный план не менялись.
 

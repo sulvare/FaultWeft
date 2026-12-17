@@ -28,6 +28,7 @@ _ALLOWED_MOUNTPOINTS = {
     "/dev/pts",
     "/dev/random",
     "/dev/shm",
+    "/dev/tty",
     "/etc/hostname",
     "/etc/resolv.conf",
     "/proc",
@@ -360,6 +361,9 @@ def _verify_policy() -> None:
     random_device = Path("/dev/random")
     if not _is_expected_device_node(random_device, 1, 8):
         raise RuntimeError("unexpected device_random mount is present")
+    tty_device = Path("/dev/tty")
+    if not _is_expected_device_node(tty_device, 1, 3):
+        raise RuntimeError("unexpected device_tty mount is present")
     hugepages_path = Path("/dev/hugepages")
     hugepages_mount = mounts.get("/dev/hugepages")
     hugepages_exists = os.path.lexists(hugepages_path)

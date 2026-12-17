@@ -784,6 +784,7 @@ def _execute_container(
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--security-opt=mask=/dev/full",
+        "--security-opt=mask=/dev/tty",
         "--pids-limit=32",
         "--cgroup-conf=memory.swap.max=0",
         "--memory=256m",
