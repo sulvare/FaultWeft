@@ -30,6 +30,7 @@ _ALLOWED_MOUNTPOINTS = {
     "/dev/shm",
     "/dev/tty",
     "/dev/urandom",
+    "/dev/zero",
     "/etc/hostname",
     "/etc/resolv.conf",
     "/proc",
@@ -368,6 +369,9 @@ def _verify_policy() -> None:
     urandom_device = Path("/dev/urandom")
     if not _is_expected_device_node(urandom_device, 1, 9):
         raise RuntimeError("unexpected device_urandom mount is present")
+    zero_device = Path("/dev/zero")
+    if not _is_expected_device_node(zero_device, 1, 5):
+        raise RuntimeError("unexpected device_zero mount is present")
     hugepages_path = Path("/dev/hugepages")
     hugepages_mount = mounts.get("/dev/hugepages")
     hugepages_exists = os.path.lexists(hugepages_path)

@@ -154,12 +154,18 @@ class MountpointClassificationTests(unittest.TestCase):
             self.assertTrue(_is_expected_device_node(Path("/dev/urandom"), 1, 9))
         with patch("sandbox.runner.os.lstat", return_value=null_device):
             self.assertFalse(_is_expected_device_node(Path("/dev/urandom"), 1, 9))
+        zero_device = SimpleNamespace(st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(1, 5))
+        with patch("sandbox.runner.os.lstat", return_value=zero_device):
+            self.assertTrue(_is_expected_device_node(Path("/dev/zero"), 1, 5))
+        with patch("sandbox.runner.os.lstat", return_value=null_device):
+            self.assertFalse(_is_expected_device_node(Path("/dev/zero"), 1, 5))
 
     def test_only_known_devices_are_in_the_mount_allowlist(self) -> None:
         self.assertIn("/dev/null", _ALLOWED_MOUNTPOINTS)
         self.assertIn("/dev/random", _ALLOWED_MOUNTPOINTS)
         self.assertIn("/dev/tty", _ALLOWED_MOUNTPOINTS)
         self.assertIn("/dev/urandom", _ALLOWED_MOUNTPOINTS)
+        self.assertIn("/dev/zero", _ALLOWED_MOUNTPOINTS)
 
     def test_only_empty_readonly_tmpfs_is_accepted_for_podman_block_mask(self) -> None:
         self.assertTrue(_is_empty_readonly_tmpfs(({"ro"}, "tmpfs", {"size": "0k"})))
