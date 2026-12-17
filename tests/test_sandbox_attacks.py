@@ -157,6 +157,14 @@ SAFE_SANDBOX_FAILURE_KINDS = {
     "pytest_internal_permission_error_proc",
     "pytest_internal_permission_error_runtime",
     "pytest_internal_permission_error_home",
+    "pytest_internal_permission_error_device",
+    "pytest_internal_permission_error_run",
+    "pytest_internal_permission_error_var",
+    "pytest_internal_permission_error_opt",
+    "pytest_internal_permission_error_usr",
+    "pytest_internal_permission_error_mnt",
+    "pytest_internal_permission_error_rootfs",
+    "pytest_internal_permission_error_relative",
     "pytest_internal_permission_error_other",
     "pytest_internal_runtime_error",
     "pytest_internal_attribute_error",
@@ -202,10 +210,17 @@ def _safe_pytest_failure_kind(result) -> str:
             ("/usr/local/", "runtime"),
             ("/home/", "home"),
             ("/root/", "home"),
+            ("/dev/", "device"),
+            ("/run/", "run"),
+            ("/var/", "var"),
+            ("/opt/", "opt"),
+            ("/usr/", "usr"),
+            ("/mnt/", "mnt"),
+            ("/", "rootfs"),
         )
         bucket = next(
             (name for prefix, name in safe_prefixes if path.startswith(prefix)),
-            "other",
+            "relative",
         )
         return f"pytest_internal_permission_error_{bucket}"
 
