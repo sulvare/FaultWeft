@@ -132,10 +132,72 @@ SAFE_RUNNER_ERROR_CATEGORIES = {
     "runtime_policy_child_cleanup_failed",
     "runtime_policy_error_unclassified",
 }
+SAFE_SANDBOX_RESULT_STATUSES = {
+    "passed",
+    "failed",
+    "timed_out",
+    "sandbox_unavailable",
+    "runner_error",
+    "approval_required",
+    "invalid_path",
+    "invalid_timeout",
+    "invalid_image",
+}
+SAFE_SANDBOX_RESULT_EXIT_CODES = {
+    "none",
+    "-9",
+    "-15",
+    "0",
+    "1",
+    "125",
+    "126",
+    "127",
+    "137",
+    "143",
+    "other",
+}
+
+
+def _diagnostic_test_name() -> str:
+    raw_test_name = (
+        os.environ.get("PYTEST_CURRENT_TEST", "").split("::")[-1].split(" ", 1)[0].split("[", 1)[0]
+    )
+    return (
+        raw_test_name
+        if raw_test_name.isascii() and raw_test_name.isidentifier()
+        else "unknown_test"
+    )
+
+
+def _record_safe_result_status(result, *, record_diagnostic: bool) -> None:
+    if not record_diagnostic or os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_RESULTS") != "1":
+        return
+    diagnostics_path = os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE")
+    if not diagnostics_path:
+        return
+
+    raw_status = getattr(result, "status", None)
+    status = (
+        raw_status
+        if isinstance(raw_status, str) and raw_status in SAFE_SANDBOX_RESULT_STATUSES
+        else "unknown"
+    )
+    raw_started = getattr(result, "started", None)
+    started = "1" if raw_started is True else "0" if raw_started is False else "unknown"
+    raw_exit_code = getattr(result, "exit_code", None)
+    exit_code = str(raw_exit_code) if type(raw_exit_code) is int else "none"
+    if exit_code not in SAFE_SANDBOX_RESULT_EXIT_CODES:
+        exit_code = "other"
+
+    with Path(diagnostics_path).open("a", encoding="ascii") as diagnostics:
+        diagnostics.write(
+            _diagnostic_test_name() + "|result:" + status + ":" + started + ":" + exit_code + "\n"
+        )
 
 
 def _safe_result_message(result, *, record_diagnostic: bool = True) -> str:
     """Expose only the result status and allowlisted sandbox error categories."""
+    _record_safe_result_status(result, record_diagnostic=record_diagnostic)
     if result.status != "runner_error":
         return f"status={result.status}"
 
@@ -148,23 +210,43 @@ def _safe_result_message(result, *, record_diagnostic: bool = True) -> str:
         message += "; runner_error_categories=" + ",".join(categories)
         diagnostics_path = os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE")
         if diagnostics_path and record_diagnostic:
-            raw_test_name = (
-                os.environ.get("PYTEST_CURRENT_TEST", "")
-                .split("::")[-1]
-                .split(" ", 1)[0]
-                .split("[", 1)[0]
-            )
-            test_name = (
-                raw_test_name
-                if raw_test_name.isascii() and raw_test_name.isidentifier()
-                else "unknown_test"
-            )
             with Path(diagnostics_path).open("a", encoding="ascii") as diagnostics:
-                diagnostics.write(test_name + "|" + ",".join(categories) + "\n")
+                diagnostics.write(_diagnostic_test_name() + "|" + ",".join(categories) + "\n")
     return message
 
 
 class SafeSandboxDiagnosticTests(unittest.TestCase):
+    def test_optional_status_diagnostic_is_normalized(self) -> None:
+        class Result:
+            status = "failed"
+            started = True
+            exit_code = 23
+            stderr = "synthetic-secret must not be recorded"
+
+        with tempfile.TemporaryDirectory() as directory:
+            diagnostics_path = Path(directory) / "safe-status.txt"
+            with patch.dict(
+                os.environ,
+                {
+                    "FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE": str(diagnostics_path),
+                    "FAULTWEFT_SANDBOX_DIAGNOSTICS_RESULTS": "1",
+                    "PYTEST_CURRENT_TEST": (
+                        "tests/test_sandbox_attacks.py::"
+                        "SafeSandboxDiagnosticTests::"
+                        "test_optional_status_diagnostic_is_normalized (call)"
+                    ),
+                },
+            ):
+                message = _safe_result_message(Result())
+            recorded = diagnostics_path.read_text(encoding="ascii")
+
+        self.assertEqual(message, "status=failed")
+        self.assertEqual(
+            recorded,
+            "test_optional_status_diagnostic_is_normalized|result:failed:1:other\n",
+        )
+        self.assertNotIn("synthetic-secret", recorded)
+
     def test_runner_error_message_contains_only_allowlisted_categories(self) -> None:
         class Result:
             status = "runner_error"
@@ -211,7 +293,10 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
             diagnostics_path = Path(directory) / "shared-categories.txt"
             with patch.dict(
                 os.environ,
-                {"FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE": str(diagnostics_path)},
+                {
+                    "FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE": str(diagnostics_path),
+                    "FAULTWEFT_SANDBOX_DIAGNOSTICS_RESULTS": "1",
+                },
             ):
                 message = _safe_result_message(Result(), record_diagnostic=False)
 

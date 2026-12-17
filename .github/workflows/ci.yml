@@ -173,6 +173,7 @@ jobs:
           diagnostics_file="$RUNNER_TEMP/sandbox-runner-categories.txt"
           : > "$diagnostics_file"
           export FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE="$diagnostics_file"
+          export FAULTWEFT_SANDBOX_DIAGNOSTICS_RESULTS=1
           set +e
           python -m pytest tests/test_sandbox_boundary.py tests/test_sandbox_attacks.py -q -o addopts='' \
             > "$RUNNER_TEMP/sandbox-attack-pytest.log" 2>&1
@@ -328,6 +329,30 @@ jobs:
               "runtime_policy_child_cleanup_failed",
               "runtime_policy_error_unclassified",
           }
+          result_statuses = {
+              "passed",
+              "failed",
+              "timed_out",
+              "sandbox_unavailable",
+              "runner_error",
+              "approval_required",
+              "invalid_path",
+              "invalid_timeout",
+              "invalid_image",
+          }
+          result_exit_codes = {
+              "none",
+              "-9",
+              "-15",
+              "0",
+              "1",
+              "125",
+              "126",
+              "127",
+              "137",
+              "143",
+              "other",
+          }
           observed = set()
           diagnostics = Path(sys.argv[1])
           if diagnostics.is_file():
@@ -358,17 +383,41 @@ jobs:
               if (name := safe_test_name(line))
           })
           categories_by_test = {}
+          results_by_test = {}
           if diagnostics.is_file():
               with diagnostics.open(encoding="ascii", errors="ignore") as stream:
                   for line in stream:
                       test_name, separator, encoded = line.strip().partition("|")
                       if not separator:
                           test_name, encoded = "unknown_test", test_name
+                      if encoded.startswith("result:"):
+                          parts = encoded.split(":")
+                          if (
+                              len(parts) == 4
+                              and parts[1] in result_statuses
+                              and parts[2] in {"0", "1", "unknown"}
+                              and parts[3] in result_exit_codes
+                              and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", test_name)
+                          ):
+                              results_by_test.setdefault(test_name, set()).add(
+                                  ":".join(parts[1:])
+                              )
+                          continue
                       safe = sorted(item for item in encoded.split(",") if item in categories)
                       if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", test_name) and safe:
                           categories_by_test.setdefault(test_name, set()).update(safe)
+          def safe_failure_detail(test_name):
+              parts = []
+              result_values = sorted(results_by_test.get(test_name, set()))
+              if result_values:
+                  parts.append("result=" + ";".join(result_values))
+              runner_categories = sorted(categories_by_test.get(test_name, set()))
+              if runner_categories:
+                  parts.append("runner_categories=" + ",".join(runner_categories))
+              return ";".join(parts) if parts else "no safe result captured"
+
           failed_test_details = "\n".join(
-              f"- {test_name}: {', '.join(sorted(categories_by_test.get(test_name, set()))) or 'no runner category'}"
+              f"- {test_name}: {safe_failure_detail(test_name)}"
               for test_name in failed_tests
           )
           summary = (
@@ -385,6 +434,8 @@ jobs:
               print(f"::error title=Linux sandbox runner::{category}")
           for test_name in failed_tests:
               print(f"::error title=Linux sandbox test::{test_name}")
+              for result in sorted(results_by_test.get(test_name, set())):
+                  print(f"::error title=Linux sandbox result::{test_name}:{result}")
           PY
           exit "$pytest_status"
 
