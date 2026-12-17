@@ -184,13 +184,22 @@ jobs:
           import sys
           from pathlib import Path
 
+          def safe_test_name(line):
+              line = line.strip()
+              if not line.startswith(("FAILED tests/", "ERROR tests/")):
+                  return None
+              nodeid = line.strip().split(" - ", 1)[0]
+              name = nodeid.rsplit("::", 1)[-1].split("[", 1)[0]
+              return name if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) else "unknown_test"
+
           lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()
-          safe_lines = [
+          failed_names = sorted({name for line in lines if (name := safe_test_name(line))})
+          safe_lines = [f"- failed test function: {name}" for name in failed_names]
+          safe_lines.extend(
               line.strip()
               for line in lines
-              if re.match(r"^(?:FAILED|ERROR) tests/[A-Za-z0-9_./:-]+(?:\s|$)", line.strip())
-              or re.match(r"^=+\s+\d+\s+(?:failed|passed|skipped|error)", line.strip())
-          ]
+              if re.match(r"^=+\s+\d+\s+(?:failed|passed|skipped|error)", line.strip())
+          )
           print("### Safe pytest failure summary")
           print("\n".join(safe_lines[-25:]) if safe_lines else "No pytest summary line was captured.")
           PY
@@ -200,6 +209,7 @@ jobs:
           fi
           python - "$diagnostics_file" "$pytest_status" <<'PY'
           import os
+          import re
           import sys
           from pathlib import Path
 
@@ -254,6 +264,7 @@ jobs:
               "runtime_policy_unexpected_device_pts_mounts",
               "runtime_policy_unexpected_device_pts_nested_mounts",
               "runtime_policy_unexpected_device_ptmx_mounts",
+              "runtime_policy_unexpected_device_console_mounts",
               "runtime_policy_unexpected_device_mqueue_mounts",
               "runtime_policy_unexpected_device_mqueue_nested_mounts",
               "runtime_policy_unexpected_device_shm_mounts",
@@ -315,11 +326,19 @@ jobs:
                       )
           ordered = sorted(observed)
           category_summary = ", ".join(ordered) if ordered else "none reported"
+          def safe_test_name(line):
+              line = line.strip()
+              if not line.startswith(("FAILED tests/", "ERROR tests/")):
+                  return None
+              nodeid = line.strip().split(" - ", 1)[0]
+              name = nodeid.rsplit("::", 1)[-1].split("[", 1)[0]
+              return name if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) else "unknown_test"
+
           failed_tests = sorted({
-              line.split("::")[-1].split(" - ", 1)[0].strip()
+              name
               for line in Path(os.environ["RUNNER_TEMP"], "sandbox-attack-pytest.log")
                   .read_text(encoding="utf-8", errors="replace").splitlines()
-              if line.strip().startswith(("FAILED tests/", "ERROR tests/"))
+              if (name := safe_test_name(line))
           })
           categories_by_test = {}
           if diagnostics.is_file():
@@ -329,7 +348,7 @@ jobs:
                       if not separator:
                           test_name, encoded = "unknown_test", test_name
                       safe = sorted(item for item in encoded.split(",") if item in categories)
-                      if test_name.isidentifier() and safe:
+                      if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", test_name) and safe:
                           categories_by_test.setdefault(test_name, set()).update(safe)
           failed_test_details = "\n".join(
               f"- {test_name}: {', '.join(sorted(categories_by_test.get(test_name, set()))) or 'no runner category'}"

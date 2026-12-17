@@ -197,6 +197,10 @@ _RUNNER_POLICY_ERROR_MARKERS = (
         ("unexpected device_ptmx mounts are present",),
     ),
     (
+        "runtime_policy_unexpected_device_console_mounts",
+        ("unexpected device_console mounts are present",),
+    ),
+    (
         "runtime_policy_unexpected_device_mqueue_mounts",
         ("unexpected device_mqueue mounts are present",),
     ),
@@ -255,6 +259,7 @@ _SAFE_DEVICE_MOUNT_CLASSES = frozenset(
         "device_pts",
         "device_pts_nested",
         "device_ptmx",
+        "device_console",
         "device_mqueue",
         "device_mqueue_nested",
         "device_shm",

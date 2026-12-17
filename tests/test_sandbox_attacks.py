@@ -68,6 +68,7 @@ SAFE_RUNNER_ERROR_CATEGORIES = {
     "runtime_policy_unexpected_device_pts_mounts",
     "runtime_policy_unexpected_device_pts_nested_mounts",
     "runtime_policy_unexpected_device_ptmx_mounts",
+    "runtime_policy_unexpected_device_console_mounts",
     "runtime_policy_unexpected_device_mqueue_mounts",
     "runtime_policy_unexpected_device_mqueue_nested_mounts",
     "runtime_policy_unexpected_device_shm_mounts",
@@ -131,11 +132,14 @@ def _safe_result_message(result) -> str:
         diagnostics_path = os.environ.get("FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE")
         if diagnostics_path:
             raw_test_name = (
-                os.environ.get("PYTEST_CURRENT_TEST", "").split("::")[-1].split(" ", 1)[0]
+                os.environ.get("PYTEST_CURRENT_TEST", "")
+                .split("::")[-1]
+                .split(" ", 1)[0]
+                .split("[", 1)[0]
             )
             test_name = (
                 raw_test_name
-                if raw_test_name and raw_test_name.replace("_", "").isalnum()
+                if raw_test_name.isascii() and raw_test_name.isidentifier()
                 else "unknown_test"
             )
             with Path(diagnostics_path).open("a", encoding="ascii") as diagnostics:
@@ -156,7 +160,14 @@ class SafeSandboxDiagnosticTests(unittest.TestCase):
             diagnostics_path = Path(directory) / "safe-categories.txt"
             with patch.dict(
                 os.environ,
-                {"FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE": str(diagnostics_path)},
+                {
+                    "FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE": str(diagnostics_path),
+                    "PYTEST_CURRENT_TEST": (
+                        "tests/test_sandbox_attacks.py::"
+                        "SafeSandboxDiagnosticTests::"
+                        "test_runner_error_message_contains_only_allowlisted_categories (call)"
+                    ),
+                },
             ):
                 message = _safe_result_message(Result())
             recorded = diagnostics_path.read_text(encoding="ascii")

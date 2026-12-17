@@ -56,6 +56,7 @@ _ALLOWED_MOUNTPOINTS = {
     "/work",
 }
 _DEVICE_MOUNT_CLASSES = {
+    "console": "device_console",
     "hugepages": "device_hugepages",
     "mqueue": "device_mqueue",
     "pts": "device_pts",
@@ -112,6 +113,7 @@ _MOUNTPOINT_CLASS_ORDER = (
     "device_pts",
     "device_pts_nested",
     "device_ptmx",
+    "device_console",
     "device_mqueue",
     "device_mqueue_nested",
     "device_shm",

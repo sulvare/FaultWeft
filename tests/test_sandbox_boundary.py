@@ -85,7 +85,7 @@ class MountpointClassificationTests(unittest.TestCase):
             "/dev/mqueue": "device_mqueue",
             "/dev/shm": "device_shm",
             "/dev/hugepages": "device_hugepages",
-            "/dev/console": "device_other",
+            "/dev/console": "device_console",
             "/dev/custom": "device_other",
             "/dev/customer-token": "device_other",
             "/dev/pts/ptmx/extra": "device_other",
