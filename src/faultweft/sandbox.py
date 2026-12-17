@@ -798,7 +798,7 @@ def _execute_container(
         "--tmpfs=/var/tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777",
         "--tmpfs=/run:rw,noexec,nosuid,nodev,size=8m,mode=0755",
         "--tmpfs=/dev/shm:rw,noexec,nosuid,nodev,size=8m,mode=1777",
-        "--tmpfs=/dev/hugepages:ro,noexec,nosuid,nodev,size=64k,mode=0755",
+        "--tmpfs=/dev/hugepages:ro,noexec,nosuid,nodev,size=64k,mode=0755,notmpcopyup",
         "--volume",
         f"{stage}:/work:ro,Z",
         "--volume",

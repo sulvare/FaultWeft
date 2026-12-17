@@ -714,7 +714,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         tmpfs_mounts = [argument for argument in command if argument.startswith("--tmpfs=")]
         self.assertEqual(len(tmpfs_mounts), 5)
         self.assertIn(
-            "--tmpfs=/dev/hugepages:ro,noexec,nosuid,nodev,size=64k,mode=0755",
+            "--tmpfs=/dev/hugepages:ro,noexec,nosuid,nodev,size=64k,mode=0755,notmpcopyup",
             command,
         )
         self.assertTrue(
