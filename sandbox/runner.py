@@ -121,9 +121,11 @@ class _SafeFailureSummary:
 
     def __init__(self) -> None:
         self.reported = 0
+        self.test_failures = 0
+        self.collection_failures = 0
 
-    def pytest_runtest_logreport(self, report: object) -> None:
-        if not getattr(report, "failed", False) or self.reported >= 8:
+    def _record_failure(self, report: object) -> None:
+        if self.reported >= 8:
             return
         crash = getattr(getattr(report, "longrepr", None), "reprcrash", None)
         line = getattr(crash, "lineno", 0)
@@ -135,6 +137,24 @@ class _SafeFailureSummary:
             line = 0
         sys.stderr.write(f"FaultWeft sandbox test failure: line={line}, type={failure_type}\n")
         self.reported += 1
+
+    def pytest_collectreport(self, report: object) -> None:
+        if getattr(report, "failed", False):
+            self.collection_failures += 1
+            self._record_failure(report)
+
+    def pytest_runtest_logreport(self, report: object) -> None:
+        if getattr(report, "failed", False):
+            self.test_failures += 1
+            self._record_failure(report)
+
+    def pytest_sessionfinish(self, session: object, exitstatus: int) -> None:
+        if exitstatus != 0:
+            sys.stderr.write(
+                "FaultWeft sandbox pytest summary: "
+                f"test_failures={self.test_failures}, "
+                f"collection_failures={self.collection_failures}\n"
+            )
 
 
 def _mount_records() -> dict[str, tuple[set[str], str, dict[str, str]]]:
