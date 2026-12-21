@@ -49,13 +49,16 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         self.assertEqual(category, "runtime_policy_unexpected_device_other_mounts")
         self.assertNotIn("customer-token", category)
 
-    def test_mask_validation_failure_is_normalized_to_a_fixed_category(self) -> None:
+    def test_mask_validation_failures_are_normalized_to_fixed_categories(self) -> None:
         category = _classify_runtime_error(
             "FaultWeft sandbox policy check failed: "
-            "masked kernel path procfs_keys failed validation"
+            "masked kernel paths failed validation: procfs_keys,sysfs_firmware"
         )
 
-        self.assertEqual(category, "runtime_policy_masked_procfs_keys_invalid")
+        self.assertEqual(
+            category,
+            "runtime_policy_masked_procfs_keys_and_sysfs_firmware_invalid",
+        )
 
     def test_podman_uses_private_empty_default_mount_configuration(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:

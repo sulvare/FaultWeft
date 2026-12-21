@@ -149,7 +149,7 @@ def _is_safely_masked(path: str, mount: tuple[set[str], str, dict[str, str]]) ->
             1,
             3,
         )
-    if filesystem != "tmpfs" or "ro" not in options:
+    if filesystem not in {"tmpfs", "proc"} or "ro" not in options:
         return False
     if stat.S_ISDIR(path_stat.st_mode):
         try:
@@ -217,27 +217,24 @@ def _verify_policy() -> None:
         if not _is_expected_device_node(path, expected_devices):
             name = path.name
             raise RuntimeError(f"unexpected device_{name} mounts are present")
-    for path in (
-        "/proc/acpi",
-        "/proc/kcore",
-        "/proc/keys",
-        "/proc/latency_stats",
-        "/proc/timer_list",
-        "/sys/dev/block",
-        "/sys/firmware",
-    ):
+    masked_paths = (
+        ("/proc/acpi", "procfs_acpi"),
+        ("/proc/kcore", "procfs_kcore"),
+        ("/proc/keys", "procfs_keys"),
+        ("/proc/latency_stats", "procfs_latency_stats"),
+        ("/proc/timer_list", "procfs_timer_list"),
+        ("/sys/dev/block", "sysfs_dev_block"),
+        ("/sys/firmware", "sysfs_firmware"),
+    )
+    invalid_masked_paths = []
+    for path, path_class in masked_paths:
         mount = mounts.get(path)
         if mount is not None and not _is_safely_masked(path, mount):
-            path_class = {
-                "/proc/acpi": "procfs_acpi",
-                "/proc/kcore": "procfs_kcore",
-                "/proc/keys": "procfs_keys",
-                "/proc/latency_stats": "procfs_latency_stats",
-                "/proc/timer_list": "procfs_timer_list",
-                "/sys/dev/block": "sysfs_dev_block",
-                "/sys/firmware": "sysfs_firmware",
-            }[path]
-            raise RuntimeError(f"masked kernel path {path_class} failed validation")
+            invalid_masked_paths.append(path_class)
+    if invalid_masked_paths:
+        raise RuntimeError(
+            "masked kernel paths failed validation: " + ",".join(invalid_masked_paths)
+        )
     root_mount = mounts.get("/")
     stage_mount = mounts.get("/work")
     if root_mount is None or "ro" not in root_mount[0]:

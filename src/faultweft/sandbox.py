@@ -658,14 +658,14 @@ def _classify_runtime_error(stderr_text: str) -> str:
             if name in _SAFE_DEVICE_NODE_NAMES:
                 return f"runtime_policy_unexpected_device_{name}_mounts"
             return "runtime_policy_unexpected_device_other_mounts"
-        masked_path = re.search(
-            r"masked kernel path ([a-z0-9._-]{1,41}) failed validation",
+        masked_paths = re.search(
+            r"masked kernel paths failed validation: ([a-z0-9._,-]{1,512})",
             policy_error,
         )
-        if masked_path is not None:
-            category = masked_path.group(1)
-            if category in _POLICY_MOUNTPOINT_CATEGORIES.values():
-                return f"runtime_policy_masked_{category}_invalid"
+        if masked_paths is not None:
+            categories = set(masked_paths.group(1).split(","))
+            if categories.issubset(_POLICY_MOUNTPOINT_CATEGORIES.values()):
+                return "runtime_policy_masked_" + "_and_".join(sorted(categories)) + "_invalid"
             return "runtime_policy_masked_kernel_path_invalid"
         if "unexpected container mounts:" in policy_error:
             mountpoints = re.findall(r"['\"](/[^'\"]*)['\"]", policy_error)
