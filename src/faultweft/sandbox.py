@@ -552,8 +552,6 @@ def _execute_container(
         "/opt/faultweft-sandbox/runner.py",
         "/work/test_faultweft_case.py",
     ]
-    if os.environ.get("CI") == "true" and os.environ.get("FAULTWEFT_RUN_SANDBOX_ATTACKS") == "1":
-        command.insert(command.index(image_id), "--env=FAULTWEFT_CI_SANDBOX_DEBUG=1")
     started = time.monotonic()
     try:
         process = subprocess.Popen(

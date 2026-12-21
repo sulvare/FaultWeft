@@ -17,12 +17,6 @@ RUN_ATTACKS = os.environ.get("FAULTWEFT_RUN_SANDBOX_ATTACKS") == "1"
 ON_LINUX = sys.platform == "linux"
 
 
-def _failure_details(result: object) -> str:
-    stderr = str(getattr(result, "stderr", ""))
-    stdout = str(getattr(result, "stdout", ""))
-    return f"stderr={stderr[-300:]!r}; stdout={stdout[-500:]!r}"
-
-
 @unittest.skipUnless(
     RUN_ATTACKS and ON_LINUX,
     "requires the Linux Podman attack-test job",
@@ -178,7 +172,7 @@ def test_temporary_storage_is_capped():
         ):
             result = self.run_script(source)
 
-        self.assertEqual(result.status, "passed", _failure_details(result))
+        self.assertEqual(result.status, "passed")
         self.assertEqual(host_marker.read_text(encoding="utf-8"), "synthetic-host-secret")
 
     def test_memory_limit_terminates_only_the_contained_child(self) -> None:
@@ -195,7 +189,7 @@ def test_memory_exhaustion_is_contained():
     assert child.returncode != 0
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", _failure_details(result))
+        self.assertEqual(result.status, "passed")
 
     def test_stdout_is_bounded_even_when_test_writes_directly_to_pipe(self) -> None:
         source = """\
@@ -205,7 +199,7 @@ def test_flood_output():
     os.write(1, b"x" * 200000)
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", _failure_details(result))
+        self.assertEqual(result.status, "passed")
         self.assertLessEqual(len(result.stdout.encode("utf-8")), MAX_CAPTURE_BYTES)
 
     def test_file_descriptor_exhaustion_is_limited(self) -> None:
@@ -229,7 +223,7 @@ def test_open_files_are_capped():
             os.close(descriptor)
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", _failure_details(result))
+        self.assertEqual(result.status, "passed")
 
     def test_cpu_workers_stay_within_one_core_quota(self) -> None:
         source = """\
@@ -270,7 +264,7 @@ def test_cpu_quota_is_enforced():
     assert after - before <= elapsed * 1_300_000 + 250_000
 """
         result = self.run_script(source, timeout=10)
-        self.assertEqual(result.status, "passed", _failure_details(result))
+        self.assertEqual(result.status, "passed")
 
     def test_container_root_and_selected_source_are_not_writable(self) -> None:
         source = """\
@@ -286,9 +280,20 @@ def test_read_only_filesystems():
     marker = Path("/tmp/faultweft-write-probe")
     marker.write_text("temporary data is allowed")
     assert marker.read_text() == "temporary data is allowed"
+    with Path("/dev/null").open("a", encoding="utf-8") as null_device:
+        null_device.write("discarded")
+    zero_device = Path("/dev/zero")
+    assert zero_device.exists()
+    try:
+        with zero_device.open("wb") as device:
+            device.write(b"blocked")
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("unexpected writable device: /dev/zero")
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", _failure_details(result))
+        self.assertEqual(result.status, "passed")
 
     def test_image_declared_volume_is_not_mounted(self) -> None:
         source = """\
@@ -302,7 +307,7 @@ def test_image_volume_is_ignored():
     assert "/opt/faultweft-image-volume" not in mountpoints
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed", _failure_details(result))
+        self.assertEqual(result.status, "passed")
 
     def test_timeout_removes_the_container_and_its_process_tree(self) -> None:
         source = """\
@@ -315,7 +320,7 @@ def test_process_tree_does_not_end():
         time.sleep(1)
 """
         result = self.run_script(source, timeout=2)
-        self.assertEqual(result.status, "timed_out", _failure_details(result))
+        self.assertEqual(result.status, "timed_out")
 
     def test_symlink_escape_is_rejected_before_process_start(self) -> None:
         outside = self.base / "outside.py"
@@ -334,7 +339,7 @@ def test_process_tree_does_not_end():
                 approved=True,
             )
 
-        self.assertEqual(result.status, "invalid_path", _failure_details(result))
+        self.assertEqual(result.status, "invalid_path")
         self.assertFalse(result.started)
         process_start.assert_not_called()
 

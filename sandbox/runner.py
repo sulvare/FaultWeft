@@ -17,20 +17,6 @@ EXPECTED_MEMORY = "268435456"
 EXPECTED_PIDS = "32"
 EXPECTED_CPU = "100000 100000"
 EXPECTED_NOFILE = 64
-_SAFE_FAILURE_TYPES = frozenset(
-    {
-        "AssertionError",
-        "FileNotFoundError",
-        "ImportError",
-        "ModuleNotFoundError",
-        "NameError",
-        "OSError",
-        "PermissionError",
-        "RuntimeError",
-        "TimeoutError",
-        "TypeError",
-    }
-)
 _ALLOWED_MOUNTPOINTS = {
     "/",
     "/dev",
@@ -114,47 +100,6 @@ class _RulesetAttr(ctypes.Structure):
 
 class _PathBeneathAttr(ctypes.Structure):
     _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
-
-
-class _SafeFailureSummary:
-    """Report bounded test failure locations without test text or tracebacks."""
-
-    def __init__(self) -> None:
-        self.reported = 0
-        self.test_failures = 0
-        self.collection_failures = 0
-
-    def _record_failure(self, report: object) -> None:
-        if self.reported >= 8:
-            return
-        crash = getattr(getattr(report, "longrepr", None), "reprcrash", None)
-        line = getattr(crash, "lineno", 0)
-        message = str(getattr(crash, "message", ""))
-        failure_type = message.partition(":")[0].strip()
-        if failure_type not in _SAFE_FAILURE_TYPES:
-            failure_type = "Other"
-        if not isinstance(line, int) or line < 0:
-            line = 0
-        sys.stderr.write(f"FaultWeft sandbox test failure: line={line}, type={failure_type}\n")
-        self.reported += 1
-
-    def pytest_collectreport(self, report: object) -> None:
-        if getattr(report, "failed", False):
-            self.collection_failures += 1
-            self._record_failure(report)
-
-    def pytest_runtest_logreport(self, report: object) -> None:
-        if getattr(report, "failed", False):
-            self.test_failures += 1
-            self._record_failure(report)
-
-    def pytest_sessionfinish(self, session: object, exitstatus: int) -> None:
-        if exitstatus != 0:
-            sys.stderr.write(
-                "FaultWeft sandbox pytest summary: "
-                f"test_failures={self.test_failures}, "
-                f"collection_failures={self.collection_failures}\n"
-            )
 
 
 def _mount_records() -> dict[str, tuple[set[str], str, dict[str, str]]]:
@@ -373,6 +318,7 @@ def _apply_landlock() -> None:
     )
     allowed_paths = [
         ("/", _LANDLOCK_READ_ONLY),
+        ("/dev/null", LANDLOCK_ACCESS_FS_WRITE_FILE),
         ("/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
         ("/var/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
         ("/run", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
@@ -435,28 +381,22 @@ def main() -> int:
     try:
         import pytest
 
-        pytest_args = [
-            "-q",
-            "-s",
-            "--noconftest",
-            "--tb=no",
-            "--show-capture=no",
-            "--no-header",
-            "--no-summary",
-            "-p",
-            "no:cacheprovider",
-            "--confcutdir=/work",
-            "--rootdir=/work",
-            "/work/test_faultweft_case.py",
-        ]
-        if os.environ.get("FAULTWEFT_CI_SANDBOX_DEBUG") == "1":
-            pytest_args.remove("--tb=no")
-            pytest_args.remove("--no-summary")
-            pytest_args.extend(("--tb=short", "-r", "f"))
         status = int(
             pytest.main(
-                pytest_args,
-                plugins=[_SafeFailureSummary()],
+                [
+                    "-q",
+                    "-s",
+                    "--noconftest",
+                    "--tb=no",
+                    "--show-capture=no",
+                    "--no-header",
+                    "--no-summary",
+                    "-p",
+                    "no:cacheprovider",
+                    "--confcutdir=/work",
+                    "--rootdir=/work",
+                    "/work/test_faultweft_case.py",
+                ]
             )
         )
     finally:
