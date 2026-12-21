@@ -17,6 +17,20 @@ EXPECTED_MEMORY = "268435456"
 EXPECTED_PIDS = "32"
 EXPECTED_CPU = "100000 100000"
 EXPECTED_NOFILE = 64
+_SAFE_FAILURE_TYPES = frozenset(
+    {
+        "AssertionError",
+        "FileNotFoundError",
+        "ImportError",
+        "ModuleNotFoundError",
+        "NameError",
+        "OSError",
+        "PermissionError",
+        "RuntimeError",
+        "TimeoutError",
+        "TypeError",
+    }
+)
 _ALLOWED_MOUNTPOINTS = {
     "/",
     "/dev",
@@ -100,6 +114,27 @@ class _RulesetAttr(ctypes.Structure):
 
 class _PathBeneathAttr(ctypes.Structure):
     _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+
+
+class _SafeFailureSummary:
+    """Report bounded test failure locations without test text or tracebacks."""
+
+    def __init__(self) -> None:
+        self.reported = 0
+
+    def pytest_runtest_logreport(self, report: object) -> None:
+        if not getattr(report, "failed", False) or self.reported >= 8:
+            return
+        crash = getattr(getattr(report, "longrepr", None), "reprcrash", None)
+        line = getattr(crash, "lineno", 0)
+        message = str(getattr(crash, "message", ""))
+        failure_type = message.partition(":")[0].strip()
+        if failure_type not in _SAFE_FAILURE_TYPES:
+            failure_type = "Other"
+        if not isinstance(line, int) or line < 0:
+            line = 0
+        sys.stderr.write(f"FaultWeft sandbox test failure: line={line}, type={failure_type}\n")
+        self.reported += 1
 
 
 def _mount_records() -> dict[str, tuple[set[str], str, dict[str, str]]]:
@@ -395,7 +430,8 @@ def main() -> int:
                     "--confcutdir=/work",
                     "--rootdir=/work",
                     "/work/test_faultweft_case.py",
-                ]
+                ],
+                plugins=[_SafeFailureSummary()],
             )
         )
     finally:
