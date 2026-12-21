@@ -9,6 +9,7 @@ import platform
 import resource
 import signal
 import socket
+import stat
 import sys
 import sysconfig
 
@@ -19,21 +20,34 @@ EXPECTED_NOFILE = 64
 _ALLOWED_MOUNTPOINTS = {
     "/",
     "/dev",
+    "/dev/full",
     "/dev/mqueue",
+    "/dev/null",
     "/dev/pts",
+    "/dev/random",
     "/dev/shm",
+    "/dev/tty",
+    "/dev/urandom",
+    "/dev/zero",
     "/etc/hostname",
     "/etc/resolv.conf",
     "/proc",
+    "/proc/acpi",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
     "/proc/bus",
     "/proc/fs",
     "/proc/irq",
     "/proc/scsi",
     "/proc/sys",
     "/proc/sysrq-trigger",
+    "/proc/timer_list",
     "/run",
     "/run/.containerenv",
     "/sys",
+    "/sys/dev/block",
+    "/sys/firmware",
     "/sys/fs/cgroup",
     "/tmp",
     "/var/tmp",
@@ -122,6 +136,31 @@ def _size_in_bytes(value: str) -> int | None:
         return None
 
 
+def _is_empty_readonly_tmpfs(mount: tuple[set[str], str, dict[str, str]]) -> bool:
+    options, filesystem, super_options = mount
+    return (
+        filesystem == "tmpfs"
+        and "ro" in options
+        and "rw" not in options
+        and _size_in_bytes(super_options.get("size", "")) == 0
+    )
+
+
+def _is_expected_device_node(path: Path, expected: set[tuple[int, int]]) -> bool:
+    try:
+        device_stat = os.lstat(path)
+    except OSError:
+        return False
+    return (
+        stat.S_ISCHR(device_stat.st_mode)
+        and (
+            os.major(device_stat.st_rdev),
+            os.minor(device_stat.st_rdev),
+        )
+        in expected
+    )
+
+
 def _require_tmpfs(
     mounts: dict[str, tuple[set[str], str, dict[str, str]]],
     path: str,
@@ -154,6 +193,29 @@ def _verify_policy() -> None:
     unexpected_mountpoints = set(mounts) - _ALLOWED_MOUNTPOINTS
     if unexpected_mountpoints:
         raise RuntimeError(f"unexpected container mounts: {sorted(unexpected_mountpoints)}")
+    for path, expected_devices in (
+        (Path("/dev/full"), {(1, 3), (1, 7)}),
+        (Path("/dev/null"), {(1, 3)}),
+        (Path("/dev/random"), {(1, 8)}),
+        (Path("/dev/tty"), {(1, 3), (5, 0)}),
+        (Path("/dev/urandom"), {(1, 9)}),
+        (Path("/dev/zero"), {(1, 5)}),
+    ):
+        if not _is_expected_device_node(path, expected_devices):
+            name = path.name
+            raise RuntimeError(f"unexpected device_{name} mounts are present")
+    for path in (
+        "/proc/acpi",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/timer_list",
+        "/sys/dev/block",
+        "/sys/firmware",
+    ):
+        mount = mounts.get(path)
+        if mount is not None and not _is_empty_readonly_tmpfs(mount):
+            raise RuntimeError("masked kernel path is not an empty read-only tmpfs")
     root_mount = mounts.get("/")
     stage_mount = mounts.get("/work")
     if root_mount is None or "ro" not in root_mount[0]:

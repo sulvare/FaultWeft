@@ -121,6 +121,7 @@ _POLICY_MOUNTPOINT_CATEGORIES = {
     "/sys/fs/cgroup": "sysfs_cgroup",
     "/sys/fs/selinux": "sysfs_selinux",
 }
+_SAFE_DEVICE_NODE_NAMES = frozenset({"full", "null", "random", "tty", "urandom", "zero"})
 # Keep the public API closed until the real Linux attack job is green.
 SANDBOX_BACKEND_VERIFIED = False
 _LOCKED_CONTAINERS_CONFIG = """\
@@ -648,6 +649,17 @@ def _classify_runtime_error(stderr_text: str) -> str:
     policy_prefix = "faultweft sandbox policy check failed:"
     if normalized.lstrip().startswith(policy_prefix):
         policy_error = normalized.lstrip()[len(policy_prefix) :]
+        device_node = re.search(
+            r"unexpected device_([a-z0-9._-]{1,41}) mounts are present",
+            policy_error,
+        )
+        if device_node is not None:
+            name = device_node.group(1)
+            if name in _SAFE_DEVICE_NODE_NAMES:
+                return f"runtime_policy_unexpected_device_{name}_mounts"
+            return "runtime_policy_unexpected_device_other_mounts"
+        if "masked kernel path is not an empty read-only tmpfs" in policy_error:
+            return "runtime_policy_masked_kernel_path_invalid"
         if "unexpected container mounts:" in policy_error:
             mountpoints = re.findall(r"['\"](/[^'\"]*)['\"]", policy_error)
             classes = set()
