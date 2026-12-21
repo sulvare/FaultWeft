@@ -92,6 +92,35 @@ _RUNNER_POLICY_ERROR_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("runtime_policy_landlock_failed", ("landlock",)),
     ("runtime_policy_child_cleanup_failed", ("could not terminate test child processes",)),
 )
+_POLICY_MOUNTPOINT_CATEGORIES = {
+    "/dev/full": "device_full",
+    "/dev/hugepages": "device_hugepages",
+    "/dev/null": "device_null",
+    "/dev/pts/ptmx": "device_ptmx",
+    "/dev/random": "device_random",
+    "/dev/tty": "device_tty",
+    "/dev/urandom": "device_urandom",
+    "/dev/zero": "device_zero",
+    "/proc/acpi": "procfs_acpi",
+    "/proc/asound": "procfs_asound",
+    "/proc/bus": "procfs_bus",
+    "/proc/fs": "procfs_fs",
+    "/proc/irq": "procfs_irq",
+    "/proc/kcore": "procfs_kcore",
+    "/proc/keys": "procfs_keys",
+    "/proc/latency_stats": "procfs_latency_stats",
+    "/proc/sched_debug": "procfs_sched_debug",
+    "/proc/scsi": "procfs_scsi",
+    "/proc/sys": "procfs_sys",
+    "/proc/sysrq-trigger": "procfs_sysrq_trigger",
+    "/proc/timer_list": "procfs_timer_list",
+    "/proc/timer_stats": "procfs_timer_stats",
+    "/sys/dev/block": "sysfs_dev_block",
+    "/sys/devices": "sysfs_devices",
+    "/sys/firmware": "sysfs_firmware",
+    "/sys/fs/cgroup": "sysfs_cgroup",
+    "/sys/fs/selinux": "sysfs_selinux",
+}
 # Keep the public API closed until the real Linux attack job is green.
 SANDBOX_BACKEND_VERIFIED = False
 _LOCKED_CONTAINERS_CONFIG = """\
@@ -623,12 +652,26 @@ def _classify_runtime_error(stderr_text: str) -> str:
             mountpoints = re.findall(r"['\"](/[^'\"]*)['\"]", policy_error)
             classes = set()
             for mountpoint in mountpoints:
-                if mountpoint.startswith("/dev/"):
-                    classes.add("device")
+                known_category = next(
+                    (
+                        category
+                        for prefix, category in sorted(
+                            _POLICY_MOUNTPOINT_CATEGORIES.items(),
+                            key=lambda item: len(item[0]),
+                            reverse=True,
+                        )
+                        if mountpoint == prefix or mountpoint.startswith(prefix + "/")
+                    ),
+                    None,
+                )
+                if known_category is not None:
+                    classes.add(known_category)
+                elif mountpoint.startswith("/dev/"):
+                    classes.add("device_other")
                 elif mountpoint.startswith("/proc/"):
-                    classes.add("procfs")
+                    classes.add("procfs_other")
                 elif mountpoint.startswith("/sys/"):
-                    classes.add("sysfs")
+                    classes.add("sysfs_other")
                 elif mountpoint.startswith("/etc/"):
                     classes.add("config")
                 elif mountpoint.startswith("/run/"):

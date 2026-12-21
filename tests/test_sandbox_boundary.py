@@ -25,12 +25,12 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
     def test_runtime_failure_is_reduced_to_a_fixed_safe_category(self) -> None:
         category = _classify_runtime_error(
             "FaultWeft sandbox policy check failed: unexpected container mounts: "
-            "['/dev/null', '/sys/firmware', '/synthetic-secret-path']"
+            "['/dev/null', '/proc/acpi', '/sys/firmware', '/synthetic-secret-path']"
         )
 
         self.assertEqual(
             category,
-            "runtime_policy_unexpected_device_and_other_and_sysfs_mounts",
+            "runtime_policy_unexpected_device_null_and_other_and_procfs_acpi_and_sysfs_firmware_mounts",
         )
         self.assertNotIn("synthetic-secret-path", category)
 
