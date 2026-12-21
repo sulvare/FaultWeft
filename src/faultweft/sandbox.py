@@ -68,7 +68,7 @@ _RUNTIME_ERROR_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 _RUNNER_POLICY_ERROR_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("runtime_policy_tmpfs_flags_missing", ("tmpfs mount flags are missing",)),
-    ("runtime_policy_tmpfs_size_missing", ("tmpfs size or inode limit is missing",)),
+    ("runtime_policy_tmpfs_size_missing", ("tmpfs size limit is missing",)),
     ("runtime_policy_architecture_unsupported", ("only verified on x86_64",)),
     (
         "runtime_policy_identity_invalid",
@@ -503,10 +503,10 @@ def _execute_container(
         "--cpus=1",
         "--ulimit=nofile=64:64",
         "--ulimit=core=0:0",
-        "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m,nr_inodes=2048,mode=1777,uid=65534,gid=65534",
-        "--tmpfs=/var/tmp:rw,noexec,nosuid,nodev,size=8m,nr_inodes=1024,mode=1777,uid=65534,gid=65534",
-        "--tmpfs=/run:rw,noexec,nosuid,nodev,size=8m,nr_inodes=1024,mode=0755,uid=65534,gid=65534",
-        "--tmpfs=/dev/shm:rw,noexec,nosuid,nodev,size=8m,nr_inodes=1024,mode=1777,uid=65534,gid=65534",
+        "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+        "--tmpfs=/var/tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777",
+        "--tmpfs=/run:rw,noexec,nosuid,nodev,size=8m,mode=0755",
+        "--tmpfs=/dev/shm:rw,noexec,nosuid,nodev,size=8m,mode=1777",
         "--volume",
         f"{stage}:/work:ro,Z",
         "--volume",
