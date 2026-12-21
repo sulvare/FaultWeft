@@ -435,22 +435,27 @@ def main() -> int:
     try:
         import pytest
 
+        pytest_args = [
+            "-q",
+            "-s",
+            "--noconftest",
+            "--tb=no",
+            "--show-capture=no",
+            "--no-header",
+            "--no-summary",
+            "-p",
+            "no:cacheprovider",
+            "--confcutdir=/work",
+            "--rootdir=/work",
+            "/work/test_faultweft_case.py",
+        ]
+        if os.environ.get("FAULTWEFT_CI_SANDBOX_DEBUG") == "1":
+            pytest_args.remove("--tb=no")
+            pytest_args.remove("--no-summary")
+            pytest_args.extend(("--tb=short", "-r", "f"))
         status = int(
             pytest.main(
-                [
-                    "-q",
-                    "-s",
-                    "--noconftest",
-                    "--tb=no",
-                    "--show-capture=no",
-                    "--no-header",
-                    "--no-summary",
-                    "-p",
-                    "no:cacheprovider",
-                    "--confcutdir=/work",
-                    "--rootdir=/work",
-                    "/work/test_faultweft_case.py",
-                ],
+                pytest_args,
                 plugins=[_SafeFailureSummary()],
             )
         )
