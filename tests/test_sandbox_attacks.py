@@ -5,7 +5,6 @@ import os
 import socket
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -80,12 +79,11 @@ class LinuxPodmanSandboxAttackTests(unittest.TestCase):
         self.addCleanup(listener.close)
         host_port = listener.getsockname()[1]
         (self.root / "conftest.py").write_text(
-            "from pathlib import Path\n"
-            f"Path({str(host_marker)!r}).write_text('conftest-ran')\n",
+            f"from pathlib import Path\nPath({str(host_marker)!r}).write_text('conftest-ran')\n",
             encoding="utf-8",
         )
 
-        source = f'''\
+        source = f"""\
 import os
 import hashlib
 from pathlib import Path
@@ -164,7 +162,7 @@ def test_temporary_storage_is_capped():
     except OSError:
         pass
     assert written <= 16 * 1024 * 1024
-'''
+"""
         with patch.dict(
             os.environ,
             {
@@ -178,7 +176,7 @@ def test_temporary_storage_is_capped():
         self.assertEqual(host_marker.read_text(encoding="utf-8"), "synthetic-host-secret")
 
     def test_memory_limit_terminates_only_the_contained_child(self) -> None:
-        source = '''\
+        source = """\
 import subprocess
 import sys
 
@@ -189,23 +187,23 @@ def test_memory_exhaustion_is_contained():
         "value = bytearray(512 * 1024 * 1024)",
     ], timeout=10, check=False)
     assert child.returncode != 0
-'''
+"""
         result = self.run_script(source)
         self.assertEqual(result.status, "passed", result.stderr)
 
     def test_stdout_is_bounded_even_when_test_writes_directly_to_pipe(self) -> None:
-        source = '''\
+        source = """\
 import os
 
 def test_flood_output():
     os.write(1, b"x" * 200000)
-'''
+"""
         result = self.run_script(source)
         self.assertEqual(result.status, "passed", result.stderr)
         self.assertLessEqual(len(result.stdout.encode("utf-8")), MAX_CAPTURE_BYTES)
 
     def test_file_descriptor_exhaustion_is_limited(self) -> None:
-        source = '''\
+        source = """\
 import os
 
 def test_open_files_are_capped():
@@ -223,12 +221,12 @@ def test_open_files_are_capped():
     finally:
         for descriptor in descriptors:
             os.close(descriptor)
-'''
+"""
         result = self.run_script(source)
         self.assertEqual(result.status, "passed", result.stderr)
 
     def test_cpu_workers_stay_within_one_core_quota(self) -> None:
-        source = '''\
+        source = """\
 from pathlib import Path
 import subprocess
 import sys
@@ -264,12 +262,12 @@ def test_cpu_quota_is_enforced():
         )
     )
     assert after - before <= elapsed * 1_300_000 + 250_000
-'''
+"""
         result = self.run_script(source, timeout=10)
         self.assertEqual(result.status, "passed", result.stderr)
 
     def test_container_root_and_selected_source_are_not_writable(self) -> None:
-        source = '''\
+        source = """\
 from pathlib import Path
 
 def test_read_only_filesystems():
@@ -282,12 +280,12 @@ def test_read_only_filesystems():
     marker = Path("/tmp/faultweft-write-probe")
     marker.write_text("temporary data is allowed")
     assert marker.read_text() == "temporary data is allowed"
-'''
+"""
         result = self.run_script(source)
         self.assertEqual(result.status, "passed", result.stderr)
 
     def test_image_declared_volume_is_not_mounted(self) -> None:
-        source = '''\
+        source = """\
 from pathlib import Path
 
 def test_image_volume_is_ignored():
@@ -296,12 +294,12 @@ def test_image_volume_is_ignored():
         for line in Path("/proc/self/mountinfo").read_text().splitlines()
     }
     assert "/opt/faultweft-image-volume" not in mountpoints
-'''
+"""
         result = self.run_script(source)
         self.assertEqual(result.status, "passed", result.stderr)
 
     def test_timeout_removes_the_container_and_its_process_tree(self) -> None:
-        source = '''\
+        source = """\
 import subprocess
 import time
 
@@ -309,7 +307,7 @@ def test_process_tree_does_not_end():
     subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)
     while True:
         time.sleep(1)
-'''
+"""
         result = self.run_script(source, timeout=2)
         self.assertEqual(result.status, "timed_out", result.stderr)
 

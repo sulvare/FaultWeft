@@ -37,9 +37,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
             parsed_config = tomllib.loads(locked_defaults)
 
         self.assertEqual(environment["XDG_CONFIG_HOME"], str(config_home))
-        self.assertEqual(
-            environment["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus"
-        )
+        self.assertEqual(environment["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus")
         self.assertNotIn("FAULTWEFT_TEST_SECRET", environment)
         self.assertEqual(mounts_config, "")
         self.assertNotIn("CONTAINERS_CONF_OVERRIDE", environment)

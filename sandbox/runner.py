@@ -62,9 +62,7 @@ LANDLOCK_ACCESS_FS_REFER = 1 << 13
 LANDLOCK_ACCESS_FS_TRUNCATE = 1 << 14
 
 _LANDLOCK_READ_ONLY = (
-    LANDLOCK_ACCESS_FS_EXECUTE
-    | LANDLOCK_ACCESS_FS_READ_FILE
-    | LANDLOCK_ACCESS_FS_READ_DIR
+    LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR
 )
 _LANDLOCK_WRITE = (
     LANDLOCK_ACCESS_FS_WRITE_FILE
@@ -133,10 +131,7 @@ def _require_tmpfs(
     required_options = {"rw", "noexec", "nosuid", "nodev"}
     if filesystem != "tmpfs" or not required_options.issubset(options):
         raise RuntimeError("tmpfs mount flags are missing")
-    if (
-        _size_in_bytes(super_options.get("size", "")) != size
-        or "nr_inodes" not in super_options
-    ):
+    if _size_in_bytes(super_options.get("size", "")) != size or "nr_inodes" not in super_options:
         raise RuntimeError("tmpfs size or inode limit is missing")
 
 
@@ -158,9 +153,7 @@ def _verify_policy() -> None:
     mounts = _mount_records()
     unexpected_mountpoints = set(mounts) - _ALLOWED_MOUNTPOINTS
     if unexpected_mountpoints:
-        raise RuntimeError(
-            f"unexpected container mounts: {sorted(unexpected_mountpoints)}"
-        )
+        raise RuntimeError(f"unexpected container mounts: {sorted(unexpected_mountpoints)}")
     root_mount = mounts.get("/")
     stage_mount = mounts.get("/work")
     if root_mount is None or "ro" not in root_mount[0]:
@@ -200,9 +193,7 @@ def _verify_policy() -> None:
         raise RuntimeError("unexpected network interface is present")
     route_rows = Path("/proc/net/route").read_text().splitlines()[1:]
     if any(
-        row.split()[0] != "lo" or row.split()[1] == "00000000"
-        for row in route_rows
-        if row.split()
+        row.split()[0] != "lo" or row.split()[1] == "00000000" for row in route_rows if row.split()
     ):
         raise RuntimeError("non-loopback network route is present")
     if not (os.statvfs("/").f_flag & os.ST_RDONLY):

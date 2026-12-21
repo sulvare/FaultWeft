@@ -73,6 +73,7 @@ jobs:
           fi
           if ! grep -q "^$(id -un):" /etc/subgid; then
             sudo usermod --add-subgids 100000-165535 "$(id -un)"
+          fi
 
       - name: Verify rootless cgroup prerequisites
         run: |
