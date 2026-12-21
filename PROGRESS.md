@@ -19,9 +19,9 @@
 **Осталось**
 
 - PR #18 слит в `main` (commit `707b071`). Main CI run [#50184265905](https://github.com/sulvare/FaultWeft/actions/runs/50184265905) прошёл Python 3.11/3.12, macOS CLI и Windows CLI.
-- Tag `v0.1.0` указывает на этот commit. Release workflow [#50184491243](https://github.com/sulvare/FaultWeft/actions/runs/50184491243) собрал wheel и source archive, загрузил их в draft, скачал обратно, проверил `SHA256SUMS` и чистую установку обоих артефактов.
-- Релиз 0.1.0 не опубликован. Владелец должен вручную проверить и опубликовать draft; при текущей private-видимости он будет доступен только участникам репозитория.
-- Чистая установка из уже опубликованной release-страницы ещё не выполнена; GitHub Actions проверил те же артефакты в draft до публикации.
+- Релиз `v0.1.0` опубликован: [GitHub Release](https://github.com/sulvare/FaultWeft/releases/tag/v0.1.0). Он остаётся доступен только участникам private-репозитория.
+- Release workflow [#50184491243](https://github.com/sulvare/FaultWeft/actions/runs/50184491243) проверил SHA-256 и чистую установку wheel/source archive до публикации. После публикации заново скачаны все три файла; SHA-256 совпали, wheel установлен в чистую Windows/Python 3.11 среду, `faultweft --help`, `pip check`, Apache-2.0 metadata и LICENSE прошли.
+- PyPI не настроен; публикация туда не входила в релизный scope.
 - Защита `main` технически не включена; действует только добровольный ручной процесс.
 
 ## 2026-12-17 — Этапы 10, 11 и 13 перенесены в main
