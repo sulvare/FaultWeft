@@ -11,6 +11,7 @@ from unittest.mock import patch
 from faultweft import run_untrusted_test
 from faultweft.sandbox import (
     SANDBOX_PROFILE_VALUE,
+    _classify_runtime_error,
     _prepare_runtime_config,
     _runtime_environment,
     _verify_runtime,
@@ -21,6 +22,21 @@ IMAGE_ID = "sha256:" + "a" * 64
 
 
 class UntrustedSandboxBoundaryTests(unittest.TestCase):
+    def test_runtime_failure_is_reduced_to_a_fixed_safe_category(self) -> None:
+        category = _classify_runtime_error(
+            "FaultWeft sandbox policy check failed: unexpected container mounts: "
+            "['/synthetic-secret-path']"
+        )
+
+        self.assertEqual(category, "runtime_policy_unexpected_mounts")
+        self.assertNotIn("synthetic-secret-path", category)
+
+    def test_unknown_runtime_failure_does_not_expose_raw_output(self) -> None:
+        category = _classify_runtime_error("opaque synthetic-secret runtime output")
+
+        self.assertEqual(category, "runtime_error_unclassified")
+        self.assertNotIn("synthetic-secret", category)
+
     def test_podman_uses_private_empty_default_mount_configuration(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             config_file, config_home = _prepare_runtime_config(Path(temp_name))

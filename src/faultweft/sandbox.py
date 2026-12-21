@@ -42,6 +42,56 @@ SANDBOX_PROFILE_VALUE = "linux-rootless-v1"
 _IMAGE_ID = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 _IMAGE_ID_HEX = re.compile(r"\A(?:sha256:)?([0-9a-f]{64})\Z")
 _REQUIRED_CONTROLLERS = {"cpu", "memory", "pids"}
+_RUNTIME_ERROR_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("runtime_option_rejected", ("unknown flag", "unknown option", "invalid option")),
+    ("runtime_userns_setup_failed", ("user namespace", "userns", "newuidmap", "newgidmap")),
+    ("runtime_cgroup_setup_failed", ("cgroup",)),
+    ("runtime_network_setup_failed", ("network", "netavark", "aardvark")),
+    (
+        "runtime_image_setup_failed",
+        ("image not known", "image not found", "no such image", "could not find image"),
+    ),
+    ("runtime_mount_relabel_failed", ("relabel", "selinux", "labeling")),
+    (
+        "runtime_mount_permission_denied",
+        ("permission denied", "operation not permitted", "not shared"),
+    ),
+    (
+        "runtime_mount_source_missing",
+        ("no such file or directory", "not a directory", "does not exist"),
+    ),
+    (
+        "runtime_mount_option_rejected",
+        ("invalid mount", "invalid argument", "unknown mount option"),
+    ),
+    ("runtime_mount_setup_failed", ("mount", "bind mount")),
+)
+_RUNNER_POLICY_ERROR_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("runtime_policy_tmpfs_flags_missing", ("tmpfs mount flags are missing",)),
+    ("runtime_policy_tmpfs_size_missing", ("tmpfs size or inode limit is missing",)),
+    ("runtime_policy_architecture_unsupported", ("only verified on x86_64",)),
+    (
+        "runtime_policy_identity_invalid",
+        ("container user is not the configured unprivileged user",),
+    ),
+    ("runtime_policy_privilege_filter_missing", ("kernel privilege or syscall filter is missing",)),
+    ("runtime_policy_capabilities_present", ("container still has effective capabilities",)),
+    ("runtime_policy_unexpected_mounts", ("unexpected container mounts",)),
+    ("runtime_policy_rootfs_writable", ("container root filesystem is writable",)),
+    ("runtime_policy_stage_writable", ("staged test files are writable",)),
+    ("runtime_policy_hosts_mounted", ("host name data is mounted",)),
+    ("runtime_policy_image_volume_mounted", ("image-declared volume is mounted",)),
+    ("runtime_policy_resolver_invalid", ("resolver data is not the expected",)),
+    ("runtime_policy_memory_limit_missing", ("memory limit is not effective",)),
+    ("runtime_policy_swap_enabled", ("swap is not disabled",)),
+    ("runtime_policy_pids_limit_missing", ("process limit is not effective",)),
+    ("runtime_policy_cpu_limit_missing", ("cpu quota is not effective",)),
+    ("runtime_policy_nofile_limit_missing", ("file descriptor limit is not effective",)),
+    ("runtime_policy_network_interface_present", ("unexpected network interface is present",)),
+    ("runtime_policy_network_route_present", ("non-loopback network route is present",)),
+    ("runtime_policy_landlock_failed", ("landlock",)),
+    ("runtime_policy_child_cleanup_failed", ("could not terminate test child processes",)),
+)
 # Keep the public API closed until the real Linux attack job is green.
 SANDBOX_BACKEND_VERIFIED = False
 _LOCKED_CONTAINERS_CONFIG = """\
@@ -538,13 +588,20 @@ def _execute_container(
     cleaned_stderr = _clean_output(stderr_text, truncated=stderr_truncated)
     duration = round(time.monotonic() - started, 3)
     if wait_failed or not cleanup_ok or exit_code == 125:
+        reasons = []
+        if wait_failed:
+            reasons.append("runtime_wait_failed")
+        if not cleanup_ok:
+            reasons.append("container_cleanup_unverified")
+        if exit_code == 125:
+            reasons.extend(("runtime_exit_125", _classify_runtime_error(stderr_text)))
         return UntrustedTestResult(
             "runner_error",
             True,
             exit_code,
             duration,
             cleaned_stdout,
-            "Sandbox status or cleanup could not be verified.",
+            "Sandbox status or cleanup could not be verified (" + ",".join(reasons) + ").",
         )
     return UntrustedTestResult(
         "timed_out" if timed_out else "passed" if exit_code == 0 else "failed",
@@ -554,6 +611,22 @@ def _execute_container(
         cleaned_stdout,
         cleaned_stderr,
     )
+
+
+def _classify_runtime_error(stderr_text: str) -> str:
+    """Return a fixed diagnostic category without exposing runtime output."""
+    normalized = stderr_text.casefold()
+    policy_prefix = "faultweft sandbox policy check failed:"
+    if normalized.lstrip().startswith(policy_prefix):
+        policy_error = normalized.lstrip()[len(policy_prefix) :]
+        for category, markers in _RUNNER_POLICY_ERROR_MARKERS:
+            if any(marker in policy_error for marker in markers):
+                return category
+        return "runtime_policy_error_unclassified"
+    for category, markers in _RUNTIME_ERROR_MARKERS:
+        if any(marker in normalized for marker in markers):
+            return category
+    return "runtime_error_unclassified"
 
 
 def _kill_container(runtime: str, environment: dict[str, str], name: str) -> None:
