@@ -41,6 +41,14 @@ Copy this section for each component actually used.
 
 No third-party source code has been copied into FaultWeft. `pytest` is declared only in the optional `dev` extra (`pytest>=8.0`); `langchain` and `langchain-core` are declared only in the optional `langchain` extra. None is a base runtime dependency. The release workflow also uses `build` as a CI-only tool; it is not installed with FaultWeft. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
 
+### PyPA gh-action-pypi-publish 1.14.3 — PyPI release action
+
+- Upstream: [pypa/gh-action-pypi-publish](https://github.com/pypa/gh-action-pypi-publish).
+- Exact release: `v1.14.3`, pinned commit `7245906fb61fa33a13554f9d5fb856fe61758086`.
+- License: BSD-3-Clause, checked against the upstream repository on 2026-12-18.
+- Use: the manual PyPI workflow uploads already built and verified GitHub Release artifacts through Trusted Publishing; no API token is stored in the repository.
+- This action is CI-only and not a FaultWeft runtime dependency.
+
 ### PyPA build 1.6.1 — release-only build tool
 
 - Source: [pypa/build](https://github.com/pypa/build); package: [PyPI build 1.6.1](https://pypi.org/project/build/1.6.1/).

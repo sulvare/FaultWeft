@@ -144,3 +144,19 @@ python3 -m venv .venv-release
 ```
 
 Release workflow повторяет проверку SHA-256 и чистой установки на GitHub Actions, затем оставляет релиз черновиком. Владелец должен вручную проверить тег и артефакты и опубликовать черновик. Пока релиз не опубликован, эти шаги — описание процедуры, а не утверждение, что артефакты уже доступны.
+
+## Публикация через PyPI
+
+GitHub Release и PyPI — разные каналы. GitHub Release этого приватного репозитория виден только его участникам. После загрузки на PyPI пакет станет публичным, даже если исходный GitHub-репозиторий останется закрытым.
+
+В `.github/workflows/publish-pypi.yml` подготовлен ручной workflow для публикации уже выпущенных и проверенных GitHub Release assets. Он использует PyPI Trusted Publishing через OIDC: долговременный PyPI-токен в GitHub secrets не нужен.
+
+Перед запуском владелец должен один раз войти в PyPI и создать pending publisher со значениями:
+
+- PyPI project name: `faultweft`;
+- owner: `sulvare`;
+- repository: `FaultWeft`;
+- workflow filename: `publish-pypi.yml`;
+- GitHub environment: `pypi`.
+
+Pending publisher не резервирует имя до первой успешной загрузки, поэтому имя могут занять раньше. После настройки workflow запускается вручную из Actions → Publish to PyPI; для первого выпуска указывается `v0.1.0`. Успешная загрузка делает версию публичной и её нельзя заменить тем же номером.
