@@ -6,8 +6,6 @@ FaultWeft is a local-first toolkit for turning AI-agent execution traces into re
 
 > Status: early development. APIs are experimental and not production-ready.
 
-[![Support the author via DonationAlerts](docs/support-author.svg)](https://www.donationalerts.com/r/sulvare)
-
 ## The problem
 
 An agent can fail because it chose the wrong action, called a tool with invalid arguments, or performed steps in an unsafe order. A log may show what happened, but it does not automatically protect the project from the same failure happening again.
@@ -55,6 +53,8 @@ write_trace_file(completed, "demo-search.json")  # Explicit, local, redacted per
 ## Quick Start
 
 You need Python 3.11 or newer. Run the commands from the project root. The virtual environment keeps FaultWeft's installation separate from other Python projects. These commands use its Python directly, so you do not need to activate it.
+
+For a guided installation, release-wheel checksum verification, and the main CLI tasks, see the [User Guide](docs/USER_GUIDE.md). FaultWeft is not published to PyPI; repository access controls access to source and GitHub release assets. Planned release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 **Windows PowerShell:**
 
@@ -232,10 +232,11 @@ source .venv/bin/activate
 Then install development tools and the optional LangChain adapter used by its tests:
 
 ```bash
-python -m pip install -e ".[dev,langchain]"
+python -m pip install -e ".[dev,langchain,sandbox]"
 ruff check .
-ruff format --check src tests examples
+ruff format --check src tests examples scripts sandbox/runner.py
 mypy src
+mypy --platform linux sandbox/runner.py
 python -m pytest
 ```
 
@@ -274,7 +275,7 @@ The current plan and task status are maintained in [DEVELOPMENT_ROADMAP.md](DEVE
 
 ## Security
 
-Text redaction is a best-effort heuristic, not a guarantee; it can miss secrets and can redact harmless examples. Review sanitized output before sharing it. Trace retention is never automatic: `cleanup-traces` scans one selected folder without entering subfolders and previews candidates by default; `--apply` removes the listed expired files. File removal is not secure or cryptographic erasure. Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. Execution of untrusted agent code is out of scope until a dedicated sandbox exists.
+Text redaction is a best-effort heuristic, not a guarantee; it can miss secrets and can redact harmless examples. Review sanitized output before sharing it. Trace retention is never automatic: `cleanup-traces` scans one selected folder without entering subfolders and previews candidates by default; `--apply` removes the listed expired files. File removal is not secure or cryptographic erasure. Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. An experimental Linux/Podman sandbox backend is present but disabled; untrusted execution remains out of scope until its attack CI and separate security review pass.
 
 ## License
 

@@ -2,6 +2,29 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
+## 2026-12-18 — Локально реализована проверка sandbox provenance
+
+**Выполнено в рабочей ветке**
+
+- Добавлены канонический statement, Ed25519 verifier, проверка SHA-256 OCI archive и хешей Containerfile/requirements, а также офлайн-подписант с подтверждением commit и run ID.
+- Linux CI создаёт OCI archive и statement, использует одноразовый тестовый ключ только для проверки signature path и после зелёного attack suite загружает archive/statement в закрытый Actions artifact на 30 дней.
+- Добавлены негативные тесты на отсутствие доверенного ключа, подписи, repository/workflow mismatch, подмену archive, неканонический statement, symlink и изменённые файлы сборки.
+- Production public key не закреплён; `SANDBOX_BACKEND_VERIFIED = False`.
+
+**Проверено локально на Windows, Python 3.11**
+
+- `ruff check .` — успешно.
+- `ruff format --check --no-cache src tests examples scripts sandbox/runner.py docs/ANALYSIS.md` — успешно.
+- `mypy src` — успешно, 23 файла.
+- `python -m pytest -o addopts='' -q` — 391 passed, 33 skipped, 179 subtests passed. Linux/Podman attack suite здесь пропущен.
+- `python -m compileall -q src tests scripts sandbox/runner.py` и `python -m pip check` — успешно.
+
+**Осталось**
+
+- Запустить GitHub Actions для этой версии и проверить зелёный Linux suite вместе с опубликованным private artifact.
+- Получить production public key после проверки fingerprint владельцем по отдельному каналу; затем проверить подпись владельца на том же OCI archive.
+- Провести отдельное независимое security review. До этого sandbox остаётся заблокирован.
+
 ## 2026-12-18 — Подготовка выпуска 0.1.0
 
 **Выполнено**

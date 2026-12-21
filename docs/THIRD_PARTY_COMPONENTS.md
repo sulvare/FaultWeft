@@ -39,7 +39,16 @@ Copy this section for each component actually used.
 
 ## Current status
 
-No third-party source code has been copied into FaultWeft. `pytest` is declared only in the optional `dev` extra (`pytest>=8.0`); `langchain` and `langchain-core` are declared only in the optional `langchain` extra. None is a base runtime dependency. The release workflow also uses `build` as a CI-only tool; it is not installed with FaultWeft. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
+No third-party source code has been copied into FaultWeft. `pytest` is declared only in the optional `dev` extra (`pytest>=8.0`); `langchain` and `langchain-core` are declared only in the optional `langchain` extra. `cryptography` is declared only in the optional `sandbox` extra; none of these are base runtime dependencies. The release workflow also uses `build` as a CI-only tool; it is not installed with FaultWeft. The shortlist in `docs/OPEN_SOURCE_AUDIT.md` is research only and does not mean those candidate repositories' code was copied.
+
+### cryptography 51.0.1 — optional sandbox signature verifier
+
+- Upstream: [pyca/cryptography](https://github.com/pyca/cryptography); package: [PyPI cryptography 51.0.1](https://pypi.org/project/cryptography/51.0.1/).
+- Version and license checked on 2026-12-18; the optional `sandbox` extra constrains it to `>=51.0.1,<52`.
+- License expression: `Apache-2.0 OR BSD-3-Clause`, as recorded by PyPI for this release.
+- Use: Ed25519 verification and offline signing of sandbox OCI provenance. Import is lazy in the verifier and the dependency is not installed with the base package.
+- Security boundary: CI creates an ephemeral test key only to exercise the verifier; it is not trusted by production. No private key belongs in the repository or Actions secrets.
+- Source: no upstream source was copied into FaultWeft.
 
 ### PyPA gh-action-pypi-publish 1.14.3 — PyPI release action
 

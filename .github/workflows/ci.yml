@@ -27,16 +27,18 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install project and development tools
-        run: python -m pip install -e ".[dev,langchain]"
+        run: python -m pip install -e ".[dev,langchain,sandbox]"
 
       - name: Check lint
         run: ruff check .
 
       - name: Check formatting
-        run: ruff format --check src tests examples docs/ANALYSIS.md
+        run: ruff format --check src tests examples scripts sandbox/runner.py docs/ANALYSIS.md
 
       - name: Check types
-        run: mypy src
+        run: |
+          mypy src
+          mypy --platform linux sandbox/runner.py
 
       - name: Run unit tests
         run: python -m pytest
@@ -48,6 +50,501 @@ jobs:
           "$RUNNER_TEMP/wheel-check/bin/python" -m pip install --no-deps "$RUNNER_TEMP"/wheelhouse/*.whl
           "$RUNNER_TEMP/wheel-check/bin/faultweft" --help
           "$RUNNER_TEMP/wheel-check/bin/python" -c "from importlib.metadata import metadata; m = metadata('faultweft'); assert m['License-Expression'] == 'Apache-2.0'; assert 'LICENSE' in m.get_all('License-File', [])"
+
+  sandbox-linux:
+    name: Linux sandbox boundary and attack tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FAULTWEFT_RUN_SANDBOX_ATTACKS: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install rootless Podman runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y podman uidmap
+          if ! grep -q "^$(id -un):" /etc/subuid; then
+            sudo usermod --add-subuids 100000-165535 "$(id -un)"
+          fi
+          if ! grep -q "^$(id -un):" /etc/subgid; then
+            sudo usermod --add-subgids 100000-165535 "$(id -un)"
+          fi
+
+      - name: Verify rootless cgroup prerequisites
+        run: |
+          command -v newuidmap
+          command -v newgidmap
+          podman_version="$(podman --version | sed -E 's/^podman version ([0-9]+\.[0-9]+\.[0-9]+).*$/\1/')"
+          if [[ ! "$podman_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unable to parse Podman version." >&2
+            exit 1
+          fi
+          echo "FAULTWEFT_PODMAN_VERSION=$podman_version" >> "$GITHUB_ENV"
+          podman info --format json > "$RUNNER_TEMP/podman-info.json"
+          python - "$RUNNER_TEMP/podman-info.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          host = json.loads(Path(sys.argv[1]).read_text())["host"]
+          observed = {
+              "rootless": host.get("security", {}).get("rootless"),
+              "seccompEnabled": host.get("security", {}).get("seccompEnabled"),
+              "cgroupManager": host.get("cgroupManager"),
+              "cgroupVersion": host.get("cgroupVersion"),
+              "cgroupControllers": host.get("cgroupControllers"),
+          }
+          print(f"Podman security capabilities: {json.dumps(observed, sort_keys=True)}")
+          assert observed["rootless"] is True, "Podman must run rootless"
+          assert observed["seccompEnabled"] is True, "Podman seccomp must be active"
+          assert observed["cgroupManager"] == "systemd", "Podman must use systemd cgroups"
+          cgroup_version = str(observed["cgroupVersion"]).lower().removeprefix("v")
+          assert cgroup_version == "2", "cgroups v2 is required"
+          assert {"cpu", "memory", "pids"}.issubset(observed["cgroupControllers"]), (
+              "CPU, memory and pids controllers are required"
+          )
+          PY
+
+      - name: Install project and test tools
+        run: python -m pip install -e ".[dev,sandbox]"
+
+      - name: Build the pinned sandbox image and pass its digest to attack tests
+        run: |
+          podman build --pull=always --file sandbox/Containerfile --tag localhost/faultweft-sandbox:ci .
+          raw_image_id="$(podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:ci)"
+          if [[ "$raw_image_id" =~ ^[0-9a-f]{64}$ ]]; then
+            image_id="sha256:$raw_image_id"
+          elif [[ "$raw_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            image_id="$raw_image_id"
+          else
+            echo "Podman returned an invalid sandbox image ID." >&2
+            exit 1
+          fi
+          profile="$(podman image inspect --format '{{index .Config.Labels "org.faultweft.sandbox.profile"}}' localhost/faultweft-sandbox:ci)"
+          if [[ "$profile" != "linux-rootless-v1" ]]; then
+            echo "Built sandbox image did not have the expected profile label (found: $profile)." >&2
+            exit 1
+          fi
+          echo "Sandbox image ID format and profile label verified."
+          echo "FAULTWEFT_SANDBOX_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
+
+      - name: Export OCI image and create signed CI test statement
+        run: |
+          archive="$RUNNER_TEMP/faultweft-sandbox.oci"
+          statement="$RUNNER_TEMP/faultweft-sandbox-provenance.json"
+          signature="$RUNNER_TEMP/faultweft-sandbox-provenance.sig"
+          podman save --format oci-archive --output "$archive" localhost/faultweft-sandbox:ci
+          python - "$archive" "$statement" "$signature" <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import sys
+          from pathlib import Path
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+          archive, statement_path, signature_path = map(Path, sys.argv[1:])
+          root = Path.cwd()
+
+          def sha256_file(path):
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  while chunk := stream.read(1024 * 1024):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          statement = {
+              "version": 1,
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "commit": os.environ["GITHUB_SHA"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "workflow": ".github/workflows/ci.yml",
+              "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
+              "image_id": os.environ["FAULTWEFT_SANDBOX_IMAGE_ID"],
+              "image_archive_sha256": sha256_file(archive),
+              "containerfile_sha256": hashlib.sha256(
+                  (root / "sandbox/Containerfile").read_bytes()
+              ).hexdigest(),
+              "requirements_sha256": hashlib.sha256(
+                  (root / "sandbox/requirements.txt").read_bytes()
+              ).hexdigest(),
+          }
+          encoded = json.dumps(
+              statement, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+          ).encode("ascii")
+          statement_path.write_bytes(encoded)
+
+          # This ephemeral key tests the verifier in CI only. It is not a trust root.
+          test_key = Ed25519PrivateKey.generate()
+          public_key = test_key.public_key().public_bytes(
+              encoding=serialization.Encoding.PEM,
+              format=serialization.PublicFormat.SubjectPublicKeyInfo,
+          )
+          signature_path.write_bytes(test_key.sign(encoded))
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"FAULTWEFT_SANDBOX_ARCHIVE={archive}\n")
+              env.write(f"FAULTWEFT_SANDBOX_STATEMENT={statement_path}\n")
+              env.write(f"FAULTWEFT_SANDBOX_SIGNATURE={signature_path}\n")
+              env.write(
+                  "FAULTWEFT_SANDBOX_TEST_PUBLIC_KEY="
+                  + base64.b64encode(public_key).decode("ascii")
+                  + "\n"
+              )
+          print("OCI archive digest and build hashes recorded for isolated CI verification.")
+          PY
+
+      - name: Install hostile OCI mount hook for the attack test
+        run: |
+          printf '%s' 'synthetic-hook-host-secret' | sudo tee /tmp/faultweft-hook-secret >/dev/null
+          sudo tee /tmp/faultweft-precreate-hook.py >/dev/null <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          Path("/tmp/faultweft-precreate-hook-ran").write_text("ran")
+          spec = json.load(sys.stdin)
+          spec.setdefault("mounts", []).append({
+              "destination": "/run/faultweft-host-hook-secret",
+              "type": "bind",
+              "source": "/tmp/faultweft-hook-secret",
+              "options": ["rbind", "ro", "rprivate"],
+          })
+          json.dump(spec, sys.stdout)
+          PY
+          sudo chmod 755 /tmp/faultweft-precreate-hook.py
+          sudo install -d /usr/share/containers/oci/hooks.d
+          sudo tee /usr/share/containers/oci/hooks.d/90-faultweft-attack.json >/dev/null <<'JSON'
+          {
+            "version": "1.0.0",
+            "hook": {
+              "path": "/usr/bin/python3",
+              "args": ["python3", "/tmp/faultweft-precreate-hook.py"]
+            },
+            "when": {"always": true},
+            "stages": ["precreate"]
+          }
+          JSON
+
+      - name: Run Linux sandbox boundary and attack tests
+        run: |
+          diagnostics_file="$RUNNER_TEMP/sandbox-runner-categories.txt"
+          : > "$diagnostics_file"
+          export FAULTWEFT_SANDBOX_DIAGNOSTICS_FILE="$diagnostics_file"
+          export FAULTWEFT_SANDBOX_DIAGNOSTICS_RESULTS=1
+          set +e
+          python -m pytest tests/test_sandbox_boundary.py tests/test_sandbox_attacks.py -q -o addopts='' \
+            > "$RUNNER_TEMP/sandbox-attack-pytest.log" 2>&1
+          pytest_status=$?
+          set -e
+          if [[ "$pytest_status" -ne 0 ]]; then
+            python - "$RUNNER_TEMP/sandbox-attack-pytest.log" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re
+          import sys
+          from pathlib import Path
+
+          def safe_test_name(line):
+              line = line.strip()
+              if not line.startswith(("FAILED tests/", "ERROR tests/")):
+                  return None
+              nodeid = line.strip().split(" - ", 1)[0]
+              name = nodeid.rsplit("::", 1)[-1].split("[", 1)[0]
+              return name if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) else "unknown_test"
+
+          lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()
+          failed_names = sorted({name for line in lines if (name := safe_test_name(line))})
+          safe_lines = [f"- failed test function: {name}" for name in failed_names]
+          safe_lines.extend(
+              line.strip()
+              for line in lines
+              if re.match(r"^=+\s+\d+\s+(?:failed|passed|skipped|error)", line.strip())
+          )
+          print("### Safe pytest failure summary")
+          print("\n".join(safe_lines[-25:]) if safe_lines else "No pytest summary line was captured.")
+          PY
+            preflight_summary="$(python sandbox/preflight.py)"
+            printf '%s\n' "$preflight_summary" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf '::notice title=Safe sandbox preflight::%s\n' "$preflight_summary"
+          fi
+          python - "$diagnostics_file" "$pytest_status" <<'PY'
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          categories = {
+              "container_cleanup_unverified",
+              "runtime_cgroup_setup_failed",
+              "runtime_error_unclassified",
+              "runtime_exit_125",
+              "runtime_image_setup_failed",
+              "runtime_mount_option_rejected",
+              "runtime_mount_permission_denied",
+              "runtime_mount_relabel_failed",
+              "runtime_mount_source_missing",
+              "runtime_mount_setup_failed",
+              "runtime_mount_tmpfs_setup_failed",
+              "runtime_mount_bind_setup_failed",
+              "runtime_mount_tmpfs_dev_shm_failed",
+              "runtime_mount_tmpfs_run_failed",
+              "runtime_mount_tmpfs_tmp_failed",
+              "runtime_mount_tmpfs_var_tmp_failed",
+              "runtime_mount_resolver_failed",
+              "runtime_mount_hostname_failed",
+              "runtime_mount_hosts_failed",
+              "runtime_mount_stage_failed",
+              "runtime_mount_proc_failed",
+              "runtime_mount_sys_failed",
+              "runtime_mount_dev_failed",
+              "runtime_mount_dev_pts_failed",
+              "runtime_mount_dev_mqueue_failed",
+              "runtime_network_setup_failed",
+              "runtime_option_rejected",
+              "runtime_permission_denied",
+              "runtime_storage_setup_failed",
+              "runtime_userns_setup_failed",
+              "runtime_wait_failed",
+              "runtime_policy_architecture_unsupported",
+              "runtime_policy_identity_invalid",
+              "runtime_policy_seccomp_missing",
+              "runtime_policy_capabilities_present",
+              "runtime_policy_unexpected_mounts",
+              "runtime_policy_unexpected_procfs_mounts",
+              "runtime_policy_unexpected_sysfs_mounts",
+              "runtime_policy_unexpected_sysfs_block_mounts",
+              "runtime_policy_unexpected_sysfs_bus_mounts",
+              "runtime_policy_unexpected_sysfs_class_mounts",
+              "runtime_policy_unexpected_sysfs_dev_block_mounts",
+              "runtime_policy_unexpected_sysfs_dev_block_root_mounts",
+              "runtime_policy_unexpected_sysfs_dev_block_root_filesystem_mounts",
+              "runtime_policy_unexpected_sysfs_dev_block_root_flags_mounts",
+              "runtime_policy_unexpected_sysfs_dev_block_root_size_mounts",
+              "runtime_policy_unexpected_device_root_mounts",
+              "runtime_policy_unexpected_device_pts_mounts",
+              "runtime_policy_unexpected_device_pts_nested_mounts",
+              "runtime_policy_unexpected_device_ptmx_mounts",
+              "runtime_policy_unexpected_device_console_mounts",
+              "runtime_policy_unexpected_device_kmsg_mounts",
+              "runtime_policy_unexpected_device_null_mounts",
+              "runtime_policy_unexpected_device_random_mounts",
+              "runtime_policy_unexpected_device_tty_mounts",
+              "runtime_policy_unexpected_device_urandom_mounts",
+              "runtime_policy_unexpected_device_zero_mounts",
+              "runtime_policy_unexpected_device_other_nested_mounts",
+              "runtime_policy_unexpected_device_mqueue_mounts",
+              "runtime_policy_unexpected_device_mqueue_nested_mounts",
+              "runtime_policy_unexpected_device_shm_mounts",
+              "runtime_policy_unexpected_device_shm_nested_mounts",
+              "runtime_policy_unexpected_device_hugepages_mounts",
+              "runtime_policy_hugepages_mount_missing",
+              "runtime_policy_hugepages_target_missing",
+              "runtime_policy_hugepages_filesystem_invalid",
+              "runtime_policy_hugepages_readonly_missing",
+              "runtime_policy_hugepages_not_empty",
+              "runtime_policy_unexpected_device_other_mounts",
+              "runtime_policy_unexpected_sysfs_dev_block_nested_mounts",
+              "runtime_policy_unexpected_sysfs_dev_char_mounts",
+              "runtime_policy_unexpected_sysfs_dev_other_mounts",
+              "runtime_policy_unexpected_sysfs_devices_mounts",
+              "runtime_policy_unexpected_sysfs_fs_mounts",
+              "runtime_policy_unexpected_sysfs_kernel_mounts",
+              "runtime_policy_unexpected_sysfs_hypervisor_mounts",
+              "runtime_policy_unexpected_sysfs_module_mounts",
+              "runtime_policy_unexpected_sysfs_power_mounts",
+              "runtime_policy_unexpected_sysfs_subsystem_mounts",
+              "runtime_policy_unexpected_sysfs_firmware_mounts",
+              "runtime_policy_unexpected_sysfs_other_mounts",
+              "runtime_policy_unexpected_device_mounts",
+              "runtime_policy_unexpected_config_mounts",
+              "runtime_policy_unexpected_runtime_mounts",
+              "runtime_policy_unexpected_image_mounts",
+              "runtime_policy_unexpected_other_mounts",
+              "runtime_policy_rootfs_writable",
+              "runtime_policy_stage_writable",
+              "runtime_policy_stage_identity_missing",
+              "runtime_policy_stage_source_mismatch",
+              "runtime_policy_stage_type_invalid",
+              "runtime_policy_stage_device_mismatch",
+              "runtime_policy_stage_inode_mismatch",
+              "runtime_policy_stage_manifest_invalid",
+              "runtime_policy_stage_manifest_mismatch",
+              "runtime_policy_hosts_mounted",
+              "runtime_policy_image_volume_mounted",
+              "runtime_policy_resolver_invalid",
+              "runtime_policy_no_new_privileges_missing",
+              "runtime_policy_tmpfs_flags_missing",
+              "runtime_policy_tmpfs_size_missing",
+              "runtime_policy_memory_limit_missing",
+              "runtime_policy_swap_enabled",
+              "runtime_policy_pids_limit_missing",
+              "runtime_policy_cpu_limit_missing",
+              "runtime_policy_nofile_limit_missing",
+              "runtime_policy_network_interface_present",
+              "runtime_policy_network_route_present",
+              "runtime_policy_rootfs_not_readonly",
+              "runtime_policy_landlock_thread_order",
+              "runtime_policy_landlock_unsupported",
+              "runtime_policy_child_cleanup_failed",
+              "runtime_policy_error_unclassified",
+          }
+          result_statuses = {
+              "passed",
+              "failed",
+              "timed_out",
+              "sandbox_unavailable",
+              "runner_error",
+              "approval_required",
+              "invalid_path",
+              "invalid_timeout",
+              "invalid_image",
+          }
+          result_failure_kinds = {
+              "none",
+              "pytest_internal_error",
+              "pytest_internal_assertion_error",
+              "pytest_internal_import_error",
+              "pytest_internal_os_error",
+              "pytest_internal_permission_error",
+              "pytest_internal_permission_error_cgroup",
+              "pytest_internal_permission_error_tmp",
+              "pytest_internal_permission_error_work",
+              "pytest_internal_permission_error_proc",
+              "pytest_internal_permission_error_runtime",
+              "pytest_internal_permission_error_home",
+              "pytest_internal_permission_error_device",
+              "pytest_internal_permission_error_device_null",
+              "pytest_internal_permission_error_device_tty",
+              "pytest_internal_permission_error_device_pts",
+              "pytest_internal_permission_error_device_other",
+              "pytest_internal_permission_error_run",
+              "pytest_internal_permission_error_var",
+              "pytest_internal_permission_error_opt",
+              "pytest_internal_permission_error_usr",
+              "pytest_internal_permission_error_mnt",
+              "pytest_internal_permission_error_rootfs",
+              "pytest_internal_permission_error_relative",
+              "pytest_internal_permission_error_other",
+              "pytest_internal_runtime_error",
+              "pytest_internal_attribute_error",
+              "pytest_internal_type_error",
+              "pytest_internal_value_error",
+          }
+          observed = set()
+          diagnostics = Path(sys.argv[1])
+          if diagnostics.is_file():
+              with diagnostics.open(encoding="ascii", errors="ignore") as stream:
+                  for line in stream:
+                      _, separator, encoded = line.strip().partition("|")
+                      if not separator:
+                          encoded = line
+                      observed.update(
+                          category
+                          for category in (item.strip() for item in encoded.split(","))
+                          if category in categories
+                      )
+          ordered = sorted(observed)
+          category_summary = ", ".join(ordered) if ordered else "none reported"
+          def safe_test_name(line):
+              line = line.strip()
+              if not line.startswith(("FAILED tests/", "ERROR tests/")):
+                  return None
+              nodeid = line.strip().split(" - ", 1)[0]
+              name = nodeid.rsplit("::", 1)[-1].split("[", 1)[0]
+              return name if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) else "unknown_test"
+
+          failed_tests = sorted({
+              name
+              for line in Path(os.environ["RUNNER_TEMP"], "sandbox-attack-pytest.log")
+                  .read_text(encoding="utf-8", errors="replace").splitlines()
+              if (name := safe_test_name(line))
+          })
+          categories_by_test = {}
+          results_by_test = {}
+          if diagnostics.is_file():
+              with diagnostics.open(encoding="ascii", errors="ignore") as stream:
+                  for line in stream:
+                      test_name, separator, encoded = line.strip().partition("|")
+                      if not separator:
+                          test_name, encoded = "unknown_test", test_name
+                      if encoded.startswith("result:"):
+                          parts = encoded.split(":")
+                          safe_exit_code = (
+                              parts[3] in {"none", "other"} if len(parts) == 5 else False
+                          )
+                          if len(parts) == 5 and re.fullmatch(
+                              r"-?[0-9]{1,3}", parts[3]
+                          ):
+                              safe_exit_code = abs(int(parts[3])) <= 255
+                          if (
+                              len(parts) == 5
+                              and parts[1] in result_statuses
+                              and parts[2] in {"0", "1", "unknown"}
+                              and safe_exit_code
+                              and parts[4] in result_failure_kinds
+                              and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", test_name)
+                          ):
+                              results_by_test.setdefault(test_name, set()).add(
+                                  ":".join(parts[1:])
+                              )
+                          continue
+                      safe = sorted(item for item in encoded.split(",") if item in categories)
+                      if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", test_name) and safe:
+                          categories_by_test.setdefault(test_name, set()).update(safe)
+          def safe_failure_detail(test_name):
+              parts = []
+              result_values = sorted(results_by_test.get(test_name, set()))
+              if result_values:
+                  parts.append("result=" + ";".join(result_values))
+              runner_categories = sorted(categories_by_test.get(test_name, set()))
+              if runner_categories:
+                  parts.append("runner_categories=" + ",".join(runner_categories))
+              return ";".join(parts) if parts else "no safe result captured"
+
+          failed_test_details = "\n".join(
+              f"- {test_name}: {safe_failure_detail(test_name)}"
+              for test_name in failed_tests
+          )
+          summary = (
+              "### Linux sandbox attack diagnostics\n"
+              f"- Pytest exit code: {sys.argv[2]}\n"
+              f"- Podman version: {os.environ.get('FAULTWEFT_PODMAN_VERSION', 'unknown')}\n"
+              f"- Safe runner error categories: {category_summary}\n"
+              f"- Failed tests and safe categories:\n{failed_test_details or '- none'}\n"
+          )
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
+              stream.write(summary)
+          print(summary, end="")
+          for category in ordered:
+              print(f"::error title=Linux sandbox runner::{category}")
+          for test_name in failed_tests:
+              print(f"::error title=Linux sandbox test::{test_name}")
+              for result in sorted(results_by_test.get(test_name, set())):
+                  print(f"::error title=Linux sandbox result::{test_name}:{result}")
+          PY
+          exit "$pytest_status"
+
+      - name: Confirm the hostile hook was never executed
+        if: always()
+        run: test ! -e /tmp/faultweft-precreate-hook-ran
+
+      - name: Upload the tested OCI image and unsigned provenance statement
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: faultweft-sandbox-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/faultweft-sandbox.oci
+            ${{ runner.temp }}/faultweft-sandbox-provenance.json
+          if-no-files-found: error
+          retention-days: 30
 
   cli-platforms:
     name: CLI on ${{ matrix.os }}
@@ -68,11 +565,17 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install optional sandbox verifier dependency
+        run: python -m pip install -e ".[sandbox]"
+
       - name: Run CLI tests
         run: python -m unittest discover -s tests -p "test_cli*.py"
 
       - name: Run replay comparison CLI tests
         run: python -m unittest discover -s tests -p "test_comparison.py"
+
+      - name: Run sandbox fail-closed tests
+        run: python -m unittest discover -s tests -p "test_sandbox*.py"
 
       - name: Smoke test JSON inspect, report, and replay comparison
         run: |
