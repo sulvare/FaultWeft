@@ -335,7 +335,10 @@ def test_process_tree_does_not_end():
         except (OSError, NotImplementedError):
             self.skipTest("symlink creation is unavailable")
 
-        with patch("faultweft.sandbox.subprocess.Popen") as process_start:
+        with (
+            patch("faultweft.sandbox._verify_runtime", return_value=True),
+            patch("faultweft.sandbox.subprocess.Popen") as process_start,
+        ):
             result = run_untrusted_test(
                 linked,
                 untrusted_root=self.root,
