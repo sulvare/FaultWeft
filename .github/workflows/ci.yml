@@ -92,7 +92,6 @@ jobs:
           assert cgroup_version == "2"
           assert {"cpu", "memory", "pids"}.issubset(host["cgroupControllers"])
           PY
-          fi
 
       - name: Install project and test tools
         run: python -m pip install -e ".[dev]"
