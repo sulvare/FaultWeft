@@ -317,20 +317,29 @@ def _apply_landlock() -> None:
         ctypes.c_uint(0),
     )
     allowed_paths = [
-        ("/", _LANDLOCK_READ_ONLY),
-        ("/dev/null", LANDLOCK_ACCESS_FS_WRITE_FILE),
-        ("/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
-        ("/var/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
-        ("/run", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
-        ("/dev/shm", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE),
+        ("/", _LANDLOCK_READ_ONLY, True),
+        ("/dev/null", LANDLOCK_ACCESS_FS_WRITE_FILE, False),
+        ("/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE, True),
+        ("/var/tmp", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE, True),
+        ("/run", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE, True),
+        ("/dev/shm", _LANDLOCK_READ_ONLY | _LANDLOCK_WRITE, True),
     ]
     descriptors: list[int] = []
     try:
-        for path, access in allowed_paths:
-            descriptor = os.open(
-                path,
-                os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW,
-            )
+        for path, access, is_directory in allowed_paths:
+            flags = os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW
+            if is_directory:
+                flags |= os.O_DIRECTORY
+            descriptor = os.open(path, flags)
+            if path == "/dev/null":
+                device = os.fstat(descriptor)
+                if (
+                    not stat.S_ISCHR(device.st_mode)
+                    or os.major(device.st_rdev) != 1
+                    or os.minor(device.st_rdev) != 3
+                ):
+                    os.close(descriptor)
+                    raise RuntimeError("/dev/null is not the expected character device")
             descriptors.append(descriptor)
             rule = _PathBeneathAttr(allowed_access=access, parent_fd=descriptor)
             _syscall(
