@@ -129,7 +129,7 @@ faultweft run-test examples/regression_cycle/after_fix/test_regression.py --trus
 
 ### Недоверенные тесты
 
-`faultweft.run_untrusted_test` рассчитан только на x86_64 Linux с rootless Podman, systemd cgroup v2, seccomp и Landlock ABI 3 или новее. AppArmor может работать как дополнительный слой, но не считается доступным в rootless Podman без проверки. Windows/macOS и неподдерживаемые ядра получают `sandbox_unavailable`. Сейчас публичный API намеренно всегда заблокирован: его можно включить только после успешного Linux attack CI. Любое несоответствие останавливает запуск до импорта теста; перехода к доверенному `run-test` нет.
+`faultweft.run_untrusted_test` рассчитан только на x86_64 Linux с rootless Podman, systemd cgroup v2, seccomp и Landlock ABI 3 или новее. AppArmor может работать как дополнительный слой, но не считается доступным в rootless Podman без проверки. Windows/macOS и неподдерживаемые ядра получают `sandbox_unavailable`. Linux attack CI прошёл для PR #17, но публичный API пока заблокирован: проверка происхождения образа и независимое security review ещё не выполнены. Любое несоответствие останавливает запуск до импорта теста; перехода к доверенному `run-test` нет.
 
 Перед использованием на Linux явно собери образ из закреплённого Containerfile, затем передай его точный ID `sha256:...`:
 

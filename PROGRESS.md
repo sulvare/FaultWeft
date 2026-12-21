@@ -2,6 +2,13 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
+## 2026-12-21 — Linux sandbox attack suite подтверждён
+
+- PR #17 head `1fe6c18` прошёл все пять GitHub Actions checks, включая Linux sandbox attack suite и CLI jobs на Windows/macOS ([run #50926327924](https://github.com/sulvare/FaultWeft/actions/runs/50926327924)).
+- Исправлено применение Landlock: запись разрешена только в проверенный символьный `/dev/null`; атакующий тест подтверждает, что `/dev/zero` остаётся недоступным для записи. Удалён временный режим с выводом деталей недоверенных тестов; тесты показывают только фиксированную безопасную категорию ошибки.
+- Symlink-тест изолирует runtime probe, затем подтверждает отказ до запуска процесса. На последнем локальном полном прогоне: Ruff и форматирование прошли, mypy без ошибок, pytest — **343 passed, 12 skipped, 120 subtests passed**, `py_compile` и `git diff --check` прошли. Linux-атаки локально на Windows не запускались.
+- **Осталось:** provenance образа не подтверждён, независимое security review не выполнено. `SANDBOX_BACKEND_VERIFIED = False`; следующий шаг — бесплатная проверяемая подпись OCI-артефакта и проверка её соответствия репозиторию, commit и сборочным исходникам.
+
 ## 2026-12-15 — Linux backend для недоверенных тестов
 
 - Подготовлен Linux x86_64 backend через rootless Podman. Выбранный тест безопасно открывается под заданным корнем и копируется в read-only staging вместе с кодом FaultWeft. Сеть и автоматические host mounts отключены; заданные host hooks и image-declared volumes дополнительно проверяются атакующими сценариями.

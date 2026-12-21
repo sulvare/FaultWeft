@@ -55,16 +55,18 @@
 - [x] Подключить `--known-tools` к `analyze`, `report` и `preview-test`; не выводить неизвестное имя инструмента в findings.
 - [x] Покрыть тестами частичные трассы, отсутствие списка, пустую ожидаемую последовательность, отсутствующий целевой вызов, malformed tool name и `arguments` в формах отсутствует/null/не-объект.
 
-### 6. Запуск недоверенных тестов и песочница — частично проверено; API заблокирован
+### 6. Запуск недоверенных тестов и песочница — Linux attack CI прошёл; API заблокирован
 
-**Готово локально:** Linux x86_64 backend, ограничения файлов/сети/ресурсов, модель угроз и атакующие тесты добавлены в PR #17 (`c8e35a3`). На Windows локальная проверка: 17 sandbox-тестов — 8 прошли, 9 Linux-атак пропущены, так как Podman недоступен. Полный фактический прогон атак ожидает GitHub CI.
+**Текущий результат:** Linux attack suite и все остальные PR checks прошли на PR #17, head `1fe6c18` ([CI run #50926327924](https://github.com/sulvare/FaultWeft/actions/runs/50926327924)). Публичный API остаётся заблокированным: image ID и метка профиля не подтверждают происхождение образа, а независимое security review ещё не выполнено.
 
 - [x] Провести отдельную проверку угроз и описать цели изоляции, границы доверия, риски платформ и обязательные атакующие проверки в [модели угроз песочницы](docs/THREAT_MODEL_SANDBOX.md).
 - [x] Реализовать Linux x86_64 rootless Podman API `run_untrusted_test`: закреплённый локальный image ID, seccomp, Landlock ABI 3+, systemd cgroup v2, read-only staging, отключённая сеть, лимиты ресурсов, bounded output и cleanup контейнера; при сбое нет fallback.
 - [x] Отключить OCI hooks и image-declared volumes, запретить неизвестные mount points, запускать Python без startup hooks и проверять, что Landlock применяется до дополнительных потоков.
 - [x] Добавить Linux-атакующие тесты на файлы/host mounts/env, OCI hook mount, image-declared volume, loopback/external network, symlink/traversal, CPU, memory, pids, tmpfs, дескрипторы, вывод и timeout; добавить проверки fail-closed на Windows/macOS.
-- [x] Оставить публичный API заблокированным до подтверждения фактического Linux attack CI.
-- [ ] Получить успешный `sandbox-linux` attack suite для актуального head PR #17 (код backend — commit `c8e35a3`); затем открыть gate и повторно проверить CI. Текущий результат недоступен, поэтому этап не завершён.
+- [x] Оставить публичный API заблокированным до прохождения всех проверок допуска.
+- [x] Подтвердить Linux `sandbox-linux` attack suite на актуальном head PR #17; все пять CI jobs завершились успешно.
+- [ ] Проверить происхождение sandbox-образа бесплатным механизмом: связать digest точного OCI-артефакта с репозиторием, commit, workflow и исходниками сборки; проверять подпись и digest до Podman `--pull=never`; добавить негативные тесты и прогнать suite на этом артефакте.
+- [ ] Провести независимое security review согласно этапу 12. До завершения provenance-проверки и review оставить `SANDBOX_BACKEND_VERIFIED = False`.
 - Linux — единственная заявленная платформа sandbox. Windows и macOS остаются явно неподдерживаемыми и должны вернуть `sandbox_unavailable`.
 
 ### 7. Сравнение replay — готово локально, macOS-проверка не подтверждена
