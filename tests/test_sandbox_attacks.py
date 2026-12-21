@@ -52,6 +52,10 @@ class LinuxPodmanSandboxAttackTests(unittest.TestCase):
             timeout_seconds=timeout,
         )
 
+    def assert_sandbox_status(self, result, expected: str) -> None:
+        safe_diagnostic = result.stderr if result.status == "runner_error" else ""
+        self.assertEqual(result.status, expected, safe_diagnostic)
+
     def test_host_files_environment_network_pids_and_tmpfs_are_confined(self) -> None:
         host_marker = self.base / "host-secret.txt"
         host_marker.write_text("synthetic-host-secret", encoding="utf-8")
@@ -172,7 +176,7 @@ def test_temporary_storage_is_capped():
         ):
             result = self.run_script(source)
 
-        self.assertEqual(result.status, "passed")
+        self.assert_sandbox_status(result, "passed")
         self.assertEqual(host_marker.read_text(encoding="utf-8"), "synthetic-host-secret")
 
     def test_memory_limit_terminates_only_the_contained_child(self) -> None:
@@ -189,7 +193,7 @@ def test_memory_exhaustion_is_contained():
     assert child.returncode != 0
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed")
+        self.assert_sandbox_status(result, "passed")
 
     def test_stdout_is_bounded_even_when_test_writes_directly_to_pipe(self) -> None:
         source = """\
@@ -199,7 +203,7 @@ def test_flood_output():
     os.write(1, b"x" * 200000)
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed")
+        self.assert_sandbox_status(result, "passed")
         self.assertLessEqual(len(result.stdout.encode("utf-8")), MAX_CAPTURE_BYTES)
 
     def test_file_descriptor_exhaustion_is_limited(self) -> None:
@@ -223,7 +227,7 @@ def test_open_files_are_capped():
             os.close(descriptor)
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed")
+        self.assert_sandbox_status(result, "passed")
 
     def test_cpu_workers_stay_within_one_core_quota(self) -> None:
         source = """\
@@ -264,7 +268,7 @@ def test_cpu_quota_is_enforced():
     assert after - before <= elapsed * 1_300_000 + 250_000
 """
         result = self.run_script(source, timeout=10)
-        self.assertEqual(result.status, "passed")
+        self.assert_sandbox_status(result, "passed")
 
     def test_container_root_and_selected_source_are_not_writable(self) -> None:
         source = """\
@@ -293,7 +297,7 @@ def test_read_only_filesystems():
         raise AssertionError("unexpected writable device: /dev/zero")
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed")
+        self.assert_sandbox_status(result, "passed")
 
     def test_image_declared_volume_is_not_mounted(self) -> None:
         source = """\
@@ -307,7 +311,7 @@ def test_image_volume_is_ignored():
     assert "/opt/faultweft-image-volume" not in mountpoints
 """
         result = self.run_script(source)
-        self.assertEqual(result.status, "passed")
+        self.assert_sandbox_status(result, "passed")
 
     def test_timeout_removes_the_container_and_its_process_tree(self) -> None:
         source = """\
@@ -320,7 +324,7 @@ def test_process_tree_does_not_end():
         time.sleep(1)
 """
         result = self.run_script(source, timeout=2)
-        self.assertEqual(result.status, "timed_out")
+        self.assert_sandbox_status(result, "timed_out")
 
     def test_symlink_escape_is_rejected_before_process_start(self) -> None:
         outside = self.base / "outside.py"
@@ -339,7 +343,7 @@ def test_process_tree_does_not_end():
                 approved=True,
             )
 
-        self.assertEqual(result.status, "invalid_path")
+        self.assert_sandbox_status(result, "invalid_path")
         self.assertFalse(result.started)
         process_start.assert_not_called()
 
