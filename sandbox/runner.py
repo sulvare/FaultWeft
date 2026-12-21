@@ -136,14 +136,27 @@ def _size_in_bytes(value: str) -> int | None:
         return None
 
 
-def _is_empty_readonly_tmpfs(mount: tuple[set[str], str, dict[str, str]]) -> bool:
-    options, filesystem, super_options = mount
-    return (
-        filesystem == "tmpfs"
-        and "ro" in options
-        and "rw" not in options
-        and _size_in_bytes(super_options.get("size", "")) == 0
-    )
+def _is_safely_masked(path: str, mount: tuple[set[str], str, dict[str, str]]) -> bool:
+    options, filesystem, _ = mount
+    if "rw" in options:
+        return False
+    try:
+        path_stat = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISCHR(path_stat.st_mode):
+        return "ro" in options and (os.major(path_stat.st_rdev), os.minor(path_stat.st_rdev)) == (
+            1,
+            3,
+        )
+    if filesystem != "tmpfs" or "ro" not in options:
+        return False
+    if stat.S_ISDIR(path_stat.st_mode):
+        try:
+            return next(Path(path).iterdir(), None) is None
+        except OSError:
+            return False
+    return stat.S_ISREG(path_stat.st_mode) and path_stat.st_size == 0
 
 
 def _is_expected_device_node(path: Path, expected: set[tuple[int, int]]) -> bool:
@@ -214,8 +227,17 @@ def _verify_policy() -> None:
         "/sys/firmware",
     ):
         mount = mounts.get(path)
-        if mount is not None and not _is_empty_readonly_tmpfs(mount):
-            raise RuntimeError("masked kernel path is not an empty read-only tmpfs")
+        if mount is not None and not _is_safely_masked(path, mount):
+            path_class = {
+                "/proc/acpi": "procfs_acpi",
+                "/proc/kcore": "procfs_kcore",
+                "/proc/keys": "procfs_keys",
+                "/proc/latency_stats": "procfs_latency_stats",
+                "/proc/timer_list": "procfs_timer_list",
+                "/sys/dev/block": "sysfs_dev_block",
+                "/sys/firmware": "sysfs_firmware",
+            }[path]
+            raise RuntimeError(f"masked kernel path {path_class} failed validation")
     root_mount = mounts.get("/")
     stage_mount = mounts.get("/work")
     if root_mount is None or "ro" not in root_mount[0]:
