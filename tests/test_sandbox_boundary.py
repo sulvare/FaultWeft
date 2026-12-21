@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from faultweft import run_untrusted_test
 from faultweft.sandbox import (
+    SANDBOX_PROFILE_VALUE,
     _prepare_runtime_config,
     _runtime_environment,
     _verify_runtime,
@@ -141,6 +142,41 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
 
         self.assertFalse(verified)
         run_command.assert_called_once()
+
+    def test_cgroup_v2_and_podman_image_id_variants_are_accepted(self) -> None:
+        for version in ("2", "v2"):
+            for observed_id in (IMAGE_ID, IMAGE_ID.removeprefix("sha256:")):
+                with self.subTest(version=version, observed_id=observed_id):
+                    info = {
+                        "host": {
+                            "security": {"rootless": True, "seccompEnabled": True},
+                            "cgroupManager": "systemd",
+                            "cgroupVersion": version,
+                            "cgroupControllers": ["cpu", "memory", "pids"],
+                        }
+                    }
+                    with patch(
+                        "faultweft.sandbox.subprocess.run",
+                        side_effect=[
+                            SimpleNamespace(returncode=0, stdout=json.dumps(info)),
+                            SimpleNamespace(
+                                returncode=0,
+                                stdout=f"{observed_id}|{SANDBOX_PROFILE_VALUE}\n",
+                            ),
+                        ],
+                    ) as run_command:
+                        verified = _verify_runtime("podman", {"PATH": ""}, IMAGE_ID)
+
+                    self.assertTrue(verified)
+                    inspect_command = run_command.call_args_list[1].args[0]
+                    self.assertEqual(inspect_command[-1], IMAGE_ID.removeprefix("sha256:"))
+
+    def test_invalid_runtime_image_id_is_rejected_before_probe(self) -> None:
+        with patch("faultweft.sandbox.subprocess.run") as run_command:
+            verified = _verify_runtime("podman", {"PATH": ""}, "python:latest")
+
+        self.assertFalse(verified)
+        run_command.assert_not_called()
 
     def test_unsupported_platform_fails_closed_without_read_or_process(self) -> None:
         with (
