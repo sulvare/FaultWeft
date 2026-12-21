@@ -137,19 +137,15 @@ def _size_in_bytes(value: str) -> int | None:
 
 
 def _is_safely_masked(path: str, mount: tuple[set[str], str, dict[str, str]]) -> bool:
-    options, filesystem, _ = mount
-    if "rw" in options:
-        return False
+    _, filesystem, _ = mount
     try:
         path_stat = os.lstat(path)
+        read_only = bool(os.statvfs(path).f_flag & os.ST_RDONLY)
     except OSError:
         return False
     if stat.S_ISCHR(path_stat.st_mode):
-        return "ro" in options and (os.major(path_stat.st_rdev), os.minor(path_stat.st_rdev)) == (
-            1,
-            3,
-        )
-    if filesystem not in {"tmpfs", "proc"} or "ro" not in options:
+        return read_only and (os.major(path_stat.st_rdev), os.minor(path_stat.st_rdev)) == (1, 3)
+    if filesystem not in {"tmpfs", "proc"} or not read_only:
         return False
     if stat.S_ISDIR(path_stat.st_mode):
         try:
