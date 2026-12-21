@@ -99,8 +99,15 @@ jobs:
       - name: Build the pinned sandbox image
         run: |
           podman build --pull=always --file sandbox/Containerfile --tag localhost/faultweft-sandbox:ci .
-          image_id="$(podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:ci)"
-          if [[ ! "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then exit 1; fi
+          raw_image_id="$(podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:ci)"
+          if [[ "$raw_image_id" =~ ^[0-9a-f]{64}$ ]]; then
+            image_id="sha256:$raw_image_id"
+          elif [[ "$raw_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            image_id="$raw_image_id"
+          else
+            echo "Podman returned an invalid sandbox image ID." >&2
+            exit 1
+          fi
           echo "FAULTWEFT_SANDBOX_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
 
       - name: Install a hostile host mount hook for the attack test
