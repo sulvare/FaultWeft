@@ -619,6 +619,27 @@ def _classify_runtime_error(stderr_text: str) -> str:
     policy_prefix = "faultweft sandbox policy check failed:"
     if normalized.lstrip().startswith(policy_prefix):
         policy_error = normalized.lstrip()[len(policy_prefix) :]
+        if "unexpected container mounts:" in policy_error:
+            mountpoints = re.findall(r"['\"](/[^'\"]*)['\"]", policy_error)
+            classes = set()
+            for mountpoint in mountpoints:
+                if mountpoint.startswith("/dev/"):
+                    classes.add("device")
+                elif mountpoint.startswith("/proc/"):
+                    classes.add("procfs")
+                elif mountpoint.startswith("/sys/"):
+                    classes.add("sysfs")
+                elif mountpoint.startswith("/etc/"):
+                    classes.add("config")
+                elif mountpoint.startswith("/run/"):
+                    classes.add("runtime")
+                elif mountpoint.startswith("/opt/"):
+                    classes.add("image")
+                else:
+                    classes.add("other")
+            if classes:
+                return "runtime_policy_unexpected_" + "_and_".join(sorted(classes)) + "_mounts"
+            return "runtime_policy_unexpected_mounts"
         for category, markers in _RUNNER_POLICY_ERROR_MARKERS:
             if any(marker in policy_error for marker in markers):
                 return category
