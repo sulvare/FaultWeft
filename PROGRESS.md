@@ -22,6 +22,13 @@
 - Релиз `v0.1.0` опубликован: [GitHub Release](https://github.com/sulvare/FaultWeft/releases/tag/v0.1.0). Он остаётся доступен только участникам private-репозитория.
 - Release workflow [#50184491243](https://github.com/sulvare/FaultWeft/actions/runs/50184491243) проверил SHA-256 и чистую установку wheel/source archive до публикации. После публикации заново скачаны все три файла; SHA-256 совпали, wheel установлен в чистую Windows/Python 3.11 среду, `faultweft --help`, `pip check`, Apache-2.0 metadata и LICENSE прошли.
 - PyPI не настроен; публикация туда не входила в релизный scope.
+
+## 2026-12-18 — Подготовлен необязательный канал PyPI
+
+- Добавлен отдельный ручной workflow `publish-pypi.yml`: он скачивает опубликованные GitHub Release assets, проверяет точный состав, SHA-256 и соответствие версии тега метаданным wheel/source archive, затем публикует только через OIDC Trusted Publishing.
+- PyPI action `v1.14.3` закреплён по полному commit SHA; лицензия BSD-3-Clause проверена и записана в реестр компонентов.
+- Имя `faultweft` возвращало 404 на PyPI при проверке 2026-12-18. Pending publisher не резервирует имя; пакет станет публичным после первой успешной загрузки.
+- До ручной настройки PyPI pending publisher владельцем и запуска workflow публикация не выполнена. Для приватного репозитория канал GitHub Release остаётся доступным только участникам.
 - Защита `main` технически не включена; действует только добровольный ручной процесс.
 
 ## 2026-12-17 — Этапы 10, 11 и 13 перенесены в main
