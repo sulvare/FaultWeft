@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="64" viewBox="0 0 320 64" role="img" aria-labelledby="title description">
+  <title id="title">Support the author</title>
+  <desc id="description">Donate to FaultWeft's author via DonationAlerts</desc>
+  <rect width="320" height="64" rx="12" fill="#20242c"/>
+  <rect x="4" y="4" width="56" height="56" rx="10" fill="#f04f78"/>
+  <path d="M32 46 18.5 33.2C10 25.1 22 15.4 32 25c10-9.6 22-0 13.5 8.2L32 46Z" fill="#fff"/>
+  <text x="74" y="28" fill="#fff" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700">SUPPORT THE AUTHOR</text>
+  <text x="74" y="47" fill="#c6cbd3" font-family="Arial, Helvetica, sans-serif" font-size="12">Donate via DonationAlerts</text>
+</svg>

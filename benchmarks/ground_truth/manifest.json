@@ -1,0 +1,48 @@
+{
+  "manifest_version": 1,
+  "name": "FaultWeft synthetic deterministic findings mini-corpus",
+  "spdx_license": "Apache-2.0",
+  "license_file": "../../LICENSE",
+  "provenance": "Authored for FaultWeft by project contributors. Every trace is synthetic; no third-party or user trace was used.",
+  "covered_rules": [
+    "explicit-error-event",
+    "failed-tool-result",
+    "missing-tool-result"
+  ],
+  "cases": [
+    {
+      "case_id": "explicit-error-marker",
+      "trace": "traces/explicit_error.jsonl",
+      "spdx_license": "Apache-2.0",
+      "provenance": "Authored synthetic trace with one explicit error marker.",
+      "expected": [
+        {"rule_id": "explicit-error-event", "evidence_step_indices": [0]}
+      ]
+    },
+    {
+      "case_id": "failed-tool-result",
+      "trace": "traces/failed_tool_result.jsonl",
+      "spdx_license": "Apache-2.0",
+      "provenance": "Authored synthetic trace with one tool result marked failed.",
+      "expected": [
+        {"rule_id": "failed-tool-result", "evidence_step_indices": [1]}
+      ]
+    },
+    {
+      "case_id": "missing-correlated-result",
+      "trace": "traces/missing_tool_result.jsonl",
+      "spdx_license": "Apache-2.0",
+      "provenance": "Authored synthetic completed run with one uniquely correlated call and no result.",
+      "expected": [
+        {"rule_id": "missing-tool-result", "evidence_step_indices": [0, 1]}
+      ]
+    },
+    {
+      "case_id": "successful-tool-flow-negative",
+      "trace": "traces/successful_tool_flow.jsonl",
+      "spdx_license": "Apache-2.0",
+      "provenance": "Authored synthetic completed run with a successful correlated tool result; negative example for all covered rules.",
+      "expected": []
+    }
+  ]
+}

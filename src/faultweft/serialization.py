@@ -286,6 +286,7 @@ def _parse_event(
     index: int,
     previous_step: int,
     event_ids: set[str],
+    add_event_id: bool = True,
 ) -> tuple[AgentEvent, int]:
     path = f"events[{index}]"
     if version == SCHEMA_VERSION:
@@ -380,7 +381,8 @@ def _parse_event(
 
     if event.event_id in event_ids:
         raise TraceFormatError(f"{path}.event_id must be unique within the trace")
-    event_ids.add(event.event_id)
+    if add_event_id:
+        event_ids.add(event.event_id)
     return event, step_index
 
 

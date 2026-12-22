@@ -208,6 +208,33 @@ class JsonlTests(unittest.TestCase):
 
         self.assertEqual(trace_from_jsonl(encoded), redact_trace(make_trace()))
 
+    def test_event_cannot_reference_itself_as_an_earlier_parent(self) -> None:
+        record = json.loads(trace_to_jsonl(make_trace()).splitlines()[0])
+        record["parent_event_id"] = record["event_id"]
+
+        with self.assertRaises(TraceJsonlError) as context:
+            trace_from_jsonl(json.dumps(record))
+
+        self.assertEqual(context.exception.code, "invalid_parent_event_id")
+
+    def test_arbitrary_line_stream_obeys_byte_limit_before_json_decode(self) -> None:
+        with self.assertRaises(TraceJsonlError) as context:
+            trace_from_jsonl_lines(["{" + " " * 100], max_bytes=16)
+
+        self.assertEqual(context.exception.code, "input_too_large")
+        self.assertEqual(context.exception.line_number, 1)
+
+    def test_jsonl_parser_rejects_event_over_limit_before_accumulating(self) -> None:
+        encoded = trace_to_jsonl(make_trace(event_count=2))
+        with (
+            patch("faultweft.ingest.jsonl.MAX_TRACE_EVENTS", 1),
+            self.assertRaises(TraceJsonlError) as context,
+        ):
+            trace_from_jsonl(encoded)
+
+        self.assertEqual(context.exception.code, "too_many_events")
+        self.assertEqual(context.exception.line_number, 2)
+
     def test_file_reader_loads_valid_trace_incrementally(self) -> None:
         trace = make_trace(event_count=2)
         with tempfile.TemporaryDirectory() as folder:
