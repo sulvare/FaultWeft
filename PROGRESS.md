@@ -7,7 +7,8 @@
 - Добавлены offline Ed25519 verifier и негативные проверки; production fingerprint остаётся `None`, а `SANDBOX_BACKEND_VERIFIED = False`.
 - Workflow теперь экспортирует OCI archive, удаляет исходную ссылку, загружает archive обратно в Podman и сравнивает image ID до атакующих тестов. Только после их успеха настроена загрузка архива и unsigned build statement в Actions artifact.
 - Локально на Windows: `python -m pytest -o addopts='' -q` — **344 passed, 18 skipped, 120 subtests passed**; `ruff check .`, `ruff format --check src tests examples docs/ANALYSIS.md`, `mypy --platform linux src`, разбор YAML workflow и `git diff --check` прошли.
-- GitHub Actions run [#223](https://github.com/sulvare/FaultWeft/actions/runs/50931710982) и его повтор завершились ошибкой до появления шагов во всех jobs. GitHub API не предоставил шаги или логи; поэтому экспорт/загрузка и приватный artifact ещё не подтверждены.
+- GitHub Actions runs [#223](https://github.com/sulvare/FaultWeft/actions/runs/50931710982) и [#224](https://github.com/sulvare/FaultWeft/actions/runs/50932238047), а также повтор #223, завершились ошибкой до появления шагов во всех jobs. GitHub API не предоставил шаги или логи; artifacts отсутствуют. Экспорт/загрузка и приватный artifact ещё не подтверждены.
+- Предварительный независимый read-only review не нашёл прямого обхода при закрытом gate; уточнено, что владелец должен вручную проверить `workflow_ref`, потому что verifier допускает любой подписанный `refs/...`. Это не итоговое review production backend: CI не исполнился и owner-signed archive отсутствует.
 - **Осталось:** получить исполнившийся успешный CI и подтвердить artifact; затем владелец проверяет run, сверяет fingerprint отдельным каналом и подписывает artifact. После этого нужны Linux attack suite на owner-signed archive и независимое security review. Gate пока закрыт.
 
 ## 2026-12-21 — Linux sandbox attack suite подтверждён

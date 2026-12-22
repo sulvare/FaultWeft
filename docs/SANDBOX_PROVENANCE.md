@@ -8,8 +8,18 @@ Linux CI собирает OCI-архив, загружает его обратн
 
 ## Действия владельца
 
-1. Скачать artifact только из полностью успешного CI run. Сверить commit, workflow и run ID со страницей GitHub, проверить изменения `sandbox/Containerfile`, `sandbox/requirements.txt` и `.github/workflows/ci.yml`. Не подписывать artifact из неуспешного или непроверенного запуска.
-2. Использовать отдельный локальный Ed25519 ключ. Если ключа ещё нет, создать его OpenSSL; хранить private key вне репозитория и не добавлять в GitHub secrets. Не присылать private key в чат.
+1. Скачать artifact только из полностью успешного CI run. Сверить `commit`, `workflow_ref`, run ID и attempt со страницей GitHub; проверить изменения `sandbox/Containerfile`, `sandbox/requirements.txt` и `.github/workflows/ci.yml`. Не подписывать artifact из непроверенного запуска или ref. Verifier принимает любой подписанный `refs/...`, поэтому владелец должен сам удостовериться, что проверяемый ref и commit допустимы.
+2. Использовать отдельный локальный Ed25519 ключ. Например, в PowerShell создать пару вне папки проекта:
+
+   ```powershell
+   $privateKey = Join-Path $env:USERPROFILE 'faultweft-provenance-private.pem'
+   $publicKey = Join-Path $env:USERPROFILE 'faultweft-provenance-public.pem'
+   openssl genpkey -algorithm Ed25519 -out $privateKey
+   openssl pkey -in $privateKey -pubout -out $publicKey
+   icacls $privateKey /inheritance:r /grant:r "$($env:USERNAME):(R,W)"
+   ```
+
+   Private key хранить вне репозитория и не добавлять в GitHub secrets. Не присылать private key в чат. Удалённая копия, подпись и публичный ключ не заменяют отдельную проверку fingerprint.
 3. Подписать точные байты `build-statement.json`:
 
    ```sh
