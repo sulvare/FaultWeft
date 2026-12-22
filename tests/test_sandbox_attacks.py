@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from faultweft import run_untrusted_test
+from faultweft import SandboxImageProvenance, run_untrusted_test
 from faultweft.sandbox import MAX_CAPTURE_BYTES
 
 
@@ -27,12 +27,24 @@ class LinuxPodmanSandboxAttackTests(unittest.TestCase):
         cls.image_id = os.environ.get("FAULTWEFT_SANDBOX_IMAGE_ID", "")
         if not cls.image_id:
             raise RuntimeError("attack-test job must provide the built sandbox image ID")
+        cls.provenance = SandboxImageProvenance(
+            archive_path=Path(os.environ["FAULTWEFT_SANDBOX_ARCHIVE"]),
+            statement_path=Path(os.environ["FAULTWEFT_SANDBOX_STATEMENT"]),
+            signature_path=Path(os.environ["FAULTWEFT_SANDBOX_SIGNATURE"]),
+            public_key_path=Path(os.environ["FAULTWEFT_SANDBOX_PUBLIC_KEY"]),
+        )
+        cls._provenance_pin = patch(
+            "faultweft.sandbox.SANDBOX_PROVENANCE_TRUSTED_KEY_SHA256",
+            os.environ["FAULTWEFT_SANDBOX_PUBLIC_KEY_SHA256"],
+        )
+        cls._provenance_pin.start()
         cls._backend_gate = patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True)
         cls._backend_gate.start()
 
     @classmethod
     def tearDownClass(cls) -> None:
         cls._backend_gate.stop()
+        cls._provenance_pin.stop()
 
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="faultweft-attack-")
@@ -50,6 +62,7 @@ class LinuxPodmanSandboxAttackTests(unittest.TestCase):
             image_id=self.image_id,
             approved=True,
             timeout_seconds=timeout,
+            provenance=self.provenance,
         )
 
     def assert_sandbox_status(self, result, expected: str) -> None:
@@ -337,6 +350,7 @@ def test_process_tree_does_not_end():
 
         with (
             patch("faultweft.sandbox._verify_runtime", return_value=True),
+            patch("faultweft.sandbox.verify_sandbox_image_provenance", return_value=True),
             patch("faultweft.sandbox.subprocess.Popen") as process_start,
         ):
             result = run_untrusted_test(
@@ -344,6 +358,7 @@ def test_process_tree_does_not_end():
                 untrusted_root=self.root,
                 image_id=self.image_id,
                 approved=True,
+                provenance=self.provenance,
             )
 
         self.assert_sandbox_status(result, "invalid_path")

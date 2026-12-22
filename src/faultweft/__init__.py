@@ -31,6 +31,7 @@ from faultweft.regression_files import (
 )
 from faultweft.regression_runner import TrustedTestResult, run_trusted_test
 from faultweft.sandbox import UntrustedTestResult, run_untrusted_test
+from faultweft.sandbox_provenance import SandboxImageProvenance
 from faultweft.analysis import (
     EventEvidence,
     Finding,
@@ -107,6 +108,7 @@ __all__ = [
     "TraceRecorder",
     "TraceSession",
     "TraceReplay",
+    "SandboxImageProvenance",
     "ReplayError",
     "ReplayResult",
     "ReplayComparison",

@@ -11,6 +11,7 @@ from unittest.mock import patch
 from faultweft import run_untrusted_test
 from faultweft.sandbox import (
     SANDBOX_PROFILE_VALUE,
+    SandboxImageProvenance,
     _classify_runtime_error,
     _prepare_runtime_config,
     _runtime_environment,
@@ -241,9 +242,16 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         read_test.assert_not_called()
 
     def test_missing_podman_fails_closed_without_open_or_fallback(self) -> None:
+        provenance = SandboxImageProvenance(
+            archive_path=Path("archive.oci"),
+            statement_path=Path("statement.json"),
+            signature_path=Path("statement.sig"),
+            public_key_path=Path("public-key.pem"),
+        )
         with (
             patch("faultweft.sandbox.sys.platform", "linux"),
             patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True),
+            patch("faultweft.sandbox.verify_sandbox_image_provenance", return_value=True),
             patch("faultweft.sandbox.os.getuid", return_value=1000, create=True),
             patch("faultweft.sandbox.shutil.which", return_value=None),
             patch("faultweft.sandbox.subprocess.Popen") as process_start,
@@ -256,6 +264,7 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
                 untrusted_root="missing-root",
                 image_id=IMAGE_ID,
                 approved=True,
+                provenance=provenance,
             )
 
         self.assertEqual(result.status, "sandbox_unavailable")
@@ -264,6 +273,35 @@ class UntrustedSandboxBoundaryTests(unittest.TestCase):
         run_command.assert_not_called()
         read_test.assert_not_called()
         trusted_runner.assert_not_called()
+
+    def test_missing_owner_key_pin_fails_before_podman_or_file_access(self) -> None:
+        provenance = SandboxImageProvenance(
+            archive_path=Path("missing.oci"),
+            statement_path=Path("missing.json"),
+            signature_path=Path("missing.sig"),
+            public_key_path=Path("missing.pem"),
+        )
+        with (
+            patch("faultweft.sandbox.sys.platform", "linux"),
+            patch("faultweft.sandbox.SANDBOX_BACKEND_VERIFIED", True),
+            patch("faultweft.sandbox.SANDBOX_PROVENANCE_TRUSTED_KEY_SHA256", None),
+            patch("faultweft.sandbox.os.getuid", return_value=1000, create=True),
+            patch("faultweft.sandbox.platform.machine", return_value="x86_64"),
+            patch("faultweft.sandbox.shutil.which") as find_runtime,
+            patch("faultweft.sandbox._read_selected_test") as read_test,
+        ):
+            result = run_untrusted_test(
+                "missing-test.py",
+                untrusted_root="missing-root",
+                image_id=IMAGE_ID,
+                approved=True,
+                provenance=provenance,
+            )
+
+        self.assertEqual(result.status, "invalid_provenance")
+        self.assertFalse(result.started)
+        find_runtime.assert_not_called()
+        read_test.assert_not_called()
 
 
 if __name__ == "__main__":

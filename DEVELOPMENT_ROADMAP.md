@@ -65,8 +65,10 @@
 - [x] Добавить Linux-атакующие тесты на файлы/host mounts/env, OCI hook mount, image-declared volume, loopback/external network, symlink/traversal, CPU, memory, pids, tmpfs, дескрипторы, вывод и timeout; добавить проверки fail-closed на Windows/macOS.
 - [x] Оставить публичный API заблокированным до прохождения всех проверок допуска.
 - [x] Подтвердить Linux `sandbox-linux` attack suite на актуальном head PR #17; все пять CI jobs завершились успешно.
-- [ ] Проверить происхождение sandbox-образа бесплатным механизмом: связать digest точного OCI-артефакта с репозиторием, commit, workflow и исходниками сборки; проверять подпись и digest до Podman `--pull=never`; добавить негативные тесты и прогнать suite на этом артефакте.
-- [ ] Провести независимое security review согласно этапу 12. До завершения provenance-проверки и review оставить `SANDBOX_BACKEND_VERIFIED = False`.
+- [ ] Прогнать новый CI и подтвердить, что Linux attack suite использует точный экспортированный OCI archive и загружает его в приватный Actions artifact.
+- [ ] Владелец вручную проверяет успешный run и закрепляет public key после сверки fingerprint по отдельному каналу; до этого production verifier всегда отказывает.
+- [ ] Запустить Linux attack suite на архиве, подписанном владельцем, и получить отдельное независимое security review.
+- [ ] Только после всех предыдущих пунктов отдельно решить, можно ли менять `SANDBOX_BACKEND_VERIFIED = False`; сейчас флаг остаётся `False`.
 - Linux — единственная заявленная платформа sandbox. Windows и macOS остаются явно неподдерживаемыми и должны вернуть `sandbox_unavailable`.
 
 ### 7. Сравнение replay — готово локально, macOS-проверка не подтверждена

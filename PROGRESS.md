@@ -2,6 +2,13 @@
 
 Этот файл — краткий датированный журнал, а не второй roadmap. Очередь задач ведётся в [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), текущие возможности — в [docs/MVP.md](docs/MVP.md).
 
+## 2026-12-22 — provenance workflow prepared locally
+
+- Добавлены offline Ed25519 verifier и негативные проверки; production fingerprint остаётся `None`, а `SANDBOX_BACKEND_VERIFIED = False`.
+- Workflow теперь экспортирует OCI archive, удаляет исходную ссылку, загружает archive обратно в Podman и сравнивает image ID до атакующих тестов. Только после их успеха настроена загрузка архива и unsigned build statement в Actions artifact.
+- Локально на Windows: `python -m pytest -o addopts='' -q` — **344 passed, 18 skipped, 120 subtests passed**; `ruff check .`, `ruff format --check src tests examples docs/ANALYSIS.md`, `mypy --platform linux src`, разбор YAML workflow и `git diff --check` прошли. Linux Podman job ещё не запускалась на этом изменении.
+- **Осталось:** подтвердить новый CI run и фактическую доступность приватного artifact; затем владелец должен проверить run, сверить fingerprint отдельным каналом и подписать artifact. После этого нужны Linux attack suite на owner-signed archive и независимое security review. Gate пока закрыт.
+
 ## 2026-12-21 — Linux sandbox attack suite подтверждён
 
 - PR #17 head `1fe6c18` прошёл все пять GitHub Actions checks, включая Linux sandbox attack suite и CLI jobs на Windows/macOS ([run #50926327924](https://github.com/sulvare/FaultWeft/actions/runs/50926327924)).

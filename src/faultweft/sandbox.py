@@ -20,6 +20,10 @@ from pathlib import Path
 from typing import BinaryIO, Literal
 
 from faultweft.regression_runner import MAX_CAPTURE_BYTES, _clean_output
+from faultweft.sandbox_provenance import (
+    SandboxImageProvenance,
+    verify_sandbox_image_provenance,
+)
 
 SandboxStatus = Literal[
     "passed",
@@ -31,6 +35,7 @@ SandboxStatus = Literal[
     "invalid_path",
     "invalid_timeout",
     "invalid_image",
+    "invalid_provenance",
 ]
 
 MAX_TEST_BYTES = 256 * 1024
@@ -39,6 +44,8 @@ MAX_PACKAGE_BYTES = 4 * 1024 * 1024
 MAX_TEST_TIMEOUT_SECONDS = 300
 SANDBOX_PROFILE_LABEL = "org.faultweft.sandbox.profile"
 SANDBOX_PROFILE_VALUE = "linux-rootless-v1"
+# Owner must pin this fingerprint out of band before production verification can pass.
+SANDBOX_PROVENANCE_TRUSTED_KEY_SHA256: str | None = None
 _IMAGE_ID = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 _IMAGE_ID_HEX = re.compile(r"\A(?:sha256:)?([0-9a-f]{64})\Z")
 _REQUIRED_CONTROLLERS = {"cpu", "memory", "pids"}
@@ -186,12 +193,14 @@ def run_untrusted_test(
     image_id: str,
     approved: bool = False,
     timeout_seconds: int | float = 30,
+    provenance: SandboxImageProvenance | None = None,
 ) -> UntrustedTestResult:
     """Run one selected test in the verified, rootless Linux Podman backend.
 
     Windows, macOS, missing runtimes, incomplete kernel protections, and
     unpinned/unavailable images fail closed. The backend remains disabled until
-    its Linux attack suite passes in CI. Runtime image setup is never downloaded.
+    CI, owner provenance, and independent security review are complete. Runtime
+    image setup is never downloaded.
     """
     if approved is not True:
         return _result("approval_required", "Explicit test approval is required.")
@@ -209,7 +218,7 @@ def run_untrusted_test(
     if not SANDBOX_BACKEND_VERIFIED:
         return _result(
             "sandbox_unavailable",
-            "The sandbox is disabled until its Linux attack suite passes in CI.",
+            "The sandbox is disabled until CI, owner provenance, and security review pass.",
         )
     if (
         sys.platform != "linux"
@@ -220,6 +229,15 @@ def run_untrusted_test(
         return _result(
             "sandbox_unavailable",
             "The verified backend is available only to non-root x86_64 Linux users.",
+        )
+    if provenance is None or not verify_sandbox_image_provenance(
+        provenance,
+        expected_image_id=image_id,
+        trusted_public_key_sha256=SANDBOX_PROVENANCE_TRUSTED_KEY_SHA256,
+    ):
+        return _result(
+            "invalid_provenance",
+            "A signed sandbox image artifact with the pinned public key is required.",
         )
 
     runtime = shutil.which("podman")
