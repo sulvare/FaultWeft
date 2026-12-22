@@ -4,9 +4,7 @@
 
 FaultWeft is a local-first toolkit for turning AI-agent execution traces into reproducible regression tests. It is licensed under the Apache License 2.0; see [`LICENSE`](LICENSE). Copyright 2026 FaultWeft contributors.
 
-> Status: early development. APIs are experimental and not production-ready.
-
-[![Support the author via DonationAlerts](docs/support-author.svg)](https://www.donationalerts.com/r/sulvare)
+> Status: v0.1.0 is publicly available as a GitHub Release. The experimental sandbox backend is disabled and is not part of this release.
 
 ## The problem
 
@@ -274,7 +272,7 @@ The current plan and task status are maintained in [DEVELOPMENT_ROADMAP.md](DEVE
 
 ## Security
 
-Text redaction is a best-effort heuristic, not a guarantee; it can miss secrets and can redact harmless examples. Review sanitized output before sharing it. Trace retention is never automatic: `cleanup-traces` scans one selected folder without entering subfolders and previews candidates by default; `--apply` removes the listed expired files. File removal is not secure or cryptographic erasure. Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. Execution of untrusted agent code is out of scope until a dedicated sandbox exists.
+Text redaction is a best-effort heuristic, not a guarantee; it can miss secrets and can redact harmless examples. Review sanitized output before sharing it. Trace retention is never automatic: `cleanup-traces` scans one selected folder without entering subfolders and previews candidates by default; `--apply` removes the listed expired files. File removal is not secure or cryptographic erasure. Do not commit API keys, credentials, private customer data, or raw production traces. Use synthetic or sanitized traces in examples and tests. An experimental Linux rootless Podman backend exists, but `run_untrusted_test` remains blocked because the production image-signing key is not pinned and final security review is outstanding. Windows and macOS refuse untrusted execution. The container shares the host Linux kernel.
 
 ## License
 
@@ -290,6 +288,8 @@ Copyright 2026 FaultWeft contributors. Unless a file or component states otherwi
 - [Development roadmap](DEVELOPMENT_ROADMAP.md)
 - [Progress log](PROGRESS.md)
 - [Security and data handling](docs/SECURITY.md)
+- [Sandbox threat model](docs/THREAT_MODEL_SANDBOX.md)
+- [Sandbox image provenance](docs/SANDBOX_PROVENANCE.md)
 - [Development instructions](docs/DEVELOPMENT.md)
 - [Open-source component research and GitHub links](docs/OPEN_SOURCE_AUDIT.md)
 - [Code source map](docs/CODEX_SOURCE_MAP.md)

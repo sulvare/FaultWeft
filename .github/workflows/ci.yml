@@ -49,6 +49,200 @@ jobs:
           "$RUNNER_TEMP/wheel-check/bin/faultweft" --help
           "$RUNNER_TEMP/wheel-check/bin/python" -c "from importlib.metadata import metadata; m = metadata('faultweft'); assert m['License-Expression'] == 'Apache-2.0'; assert 'LICENSE' in m.get_all('License-File', [])"
 
+  sandbox-linux:
+    name: Linux sandbox attack tests
+    runs-on: ubuntu-24.04
+    env:
+      FAULTWEFT_RUN_SANDBOX_ATTACKS: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install optional rootless Podman runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y podman uidmap
+          if ! grep -q "^$(id -un):" /etc/subuid; then
+            sudo usermod --add-subuids 100000-165535 "$(id -un)"
+          fi
+          if ! grep -q "^$(id -un):" /etc/subgid; then
+            sudo usermod --add-subgids 100000-165535 "$(id -un)"
+          fi
+
+      - name: Verify rootless cgroup prerequisites
+        run: |
+          command -v newuidmap
+          command -v newgidmap
+          podman info --format json > "$RUNNER_TEMP/podman-info.json"
+          python - "$RUNNER_TEMP/podman-info.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          host = json.loads(Path(sys.argv[1]).read_text())["host"]
+          assert host["security"]["rootless"] is True
+          assert host["cgroupManager"] == "systemd"
+          cgroup_version = str(host["cgroupVersion"]).lower().removeprefix("v")
+          assert cgroup_version == "2"
+          assert {"cpu", "memory", "pids"}.issubset(host["cgroupControllers"])
+          PY
+
+      - name: Install project and test tools
+        run: python -m pip install -e ".[dev]"
+
+      - name: Build the pinned sandbox image
+        run: |
+          podman build --pull=always --file sandbox/Containerfile --tag localhost/faultweft-sandbox:ci .
+          raw_image_id="$(podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:ci)"
+          if [[ "$raw_image_id" =~ ^[0-9a-f]{64}$ ]]; then
+            image_id="sha256:$raw_image_id"
+          elif [[ "$raw_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            image_id="$raw_image_id"
+          else
+            echo "Podman returned an invalid sandbox image ID." >&2
+            exit 1
+          fi
+          echo "FAULTWEFT_SANDBOX_IMAGE_ID=$image_id" >> "$GITHUB_ENV"
+
+      - name: Export, reload, and prepare the sandbox provenance bundle
+        env:
+          FAULTWEFT_SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          command -v openssl
+          artifact_dir="$RUNNER_TEMP/faultweft-sandbox-provenance"
+          test_key_dir="$RUNNER_TEMP/faultweft-provenance-test-key"
+          mkdir -m 700 -p "$artifact_dir" "$test_key_dir"
+          archive="$artifact_dir/faultweft-sandbox.oci"
+          statement="$artifact_dir/build-statement.json"
+          podman save --format oci-archive --output "$archive" localhost/faultweft-sandbox:ci
+
+          podman image rm localhost/faultweft-sandbox:ci
+          podman load --input "$archive"
+          loaded_raw_image_id="$(podman image inspect --format '{{.Id}}' localhost/faultweft-sandbox:ci)"
+          if [[ "$loaded_raw_image_id" =~ ^[0-9a-f]{64}$ ]]; then
+            loaded_image_id="sha256:$loaded_raw_image_id"
+          elif [[ "$loaded_raw_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            loaded_image_id="$loaded_raw_image_id"
+          else
+            echo "Podman returned an invalid image ID after OCI reload." >&2
+            exit 1
+          fi
+          if [[ "$loaded_image_id" != "$FAULTWEFT_SANDBOX_IMAGE_ID" ]]; then
+            echo "Reloaded OCI image ID differs from the built image ID." >&2
+            exit 1
+          fi
+
+          python - "$artifact_dir" "$statement" <<'PY'
+          import hashlib
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          artifact_dir = Path(sys.argv[1])
+          statement_path = Path(sys.argv[2])
+          archive_path = artifact_dir / "faultweft-sandbox.oci"
+
+          def sha256(path: Path) -> str:
+              digest = hashlib.sha256()
+              with path.open("rb") as source:
+                  for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          statement = {
+              "type": "faultweft.sandbox-image-provenance/v1",
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "commit": os.environ["FAULTWEFT_SOURCE_COMMIT"],
+              "workflow_path": ".github/workflows/ci.yml",
+              "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "archive_format": "oci-archive",
+              "archive_file": archive_path.name,
+              "archive_sha256": sha256(archive_path),
+              "image_id": os.environ["FAULTWEFT_SANDBOX_IMAGE_ID"],
+              "containerfile_sha256": sha256(Path("sandbox/Containerfile")),
+              "requirements_sha256": sha256(Path("sandbox/requirements.txt")),
+              "workflow_sha256": sha256(Path(".github/workflows/ci.yml")),
+          }
+          encoded = json.dumps(statement, sort_keys=True, separators=(",", ":")).encode("utf-8")
+          with statement_path.open("xb") as output:
+              output.write(encoded)
+          statement_path.chmod(0o444)
+          PY
+
+          private_key="$test_key_dir/ephemeral-test-private.pem"
+          public_key="$test_key_dir/ephemeral-test-public.pem"
+          signature="$test_key_dir/ephemeral-test-signature.bin"
+          openssl genpkey -algorithm Ed25519 -out "$private_key"
+          chmod 600 "$private_key"
+          openssl pkey -in "$private_key" -pubout -out "$public_key"
+          openssl pkeyutl -sign -rawin -inkey "$private_key" -in "$statement" -out "$signature"
+          public_key_sha256="$(sha256sum "$public_key" | cut -d ' ' -f 1)"
+          echo "FAULTWEFT_SANDBOX_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          echo "FAULTWEFT_SANDBOX_STATEMENT=$statement" >> "$GITHUB_ENV"
+          echo "FAULTWEFT_SANDBOX_SIGNATURE=$signature" >> "$GITHUB_ENV"
+          echo "FAULTWEFT_SANDBOX_PUBLIC_KEY=$public_key" >> "$GITHUB_ENV"
+          echo "FAULTWEFT_SANDBOX_PUBLIC_KEY_SHA256=$public_key_sha256" >> "$GITHUB_ENV"
+          rm -f "$private_key"
+
+      - name: Install a hostile host mount hook for the attack test
+        run: |
+          printf '%s' 'synthetic-hook-host-secret' | sudo tee /tmp/faultweft-hook-secret >/dev/null
+          sudo tee /tmp/faultweft-precreate-hook.py >/dev/null <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          Path("/tmp/faultweft-precreate-hook-ran").write_text("ran")
+          spec = json.load(sys.stdin)
+          spec.setdefault("mounts", []).append({
+              "destination": "/run/faultweft-host-hook-secret",
+              "type": "bind",
+              "source": "/tmp/faultweft-hook-secret",
+              "options": ["rbind", "ro", "rprivate"],
+          })
+          json.dump(spec, sys.stdout)
+          PY
+          sudo chmod 755 /tmp/faultweft-precreate-hook.py
+          sudo install -d /usr/share/containers/oci/hooks.d
+          sudo tee /usr/share/containers/oci/hooks.d/90-faultweft-attack.json >/dev/null <<'JSON'
+          {
+            "version": "1.0.0",
+            "hook": {
+              "path": "/usr/bin/python3",
+              "args": ["python3", "/tmp/faultweft-precreate-hook.py"]
+            },
+            "when": {"always": true},
+            "stages": ["precreate"]
+          }
+          JSON
+
+      - name: Run Linux sandbox boundary and attack tests
+        run: python -m pytest tests/test_sandbox_boundary.py tests/test_sandbox_attacks.py -q
+
+      - name: Confirm the hostile hook was never executed
+        run: test ! -e /tmp/faultweft-precreate-hook-ran
+
+      - name: Upload unsigned sandbox image provenance artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: faultweft-sandbox-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/faultweft-sandbox-provenance/faultweft-sandbox.oci
+            ${{ runner.temp }}/faultweft-sandbox-provenance/build-statement.json
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
   cli-platforms:
     name: CLI on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -73,6 +267,12 @@ jobs:
 
       - name: Run replay comparison CLI tests
         run: python -m unittest discover -s tests -p "test_comparison.py"
+
+      - name: Run sandbox fail-closed tests
+        run: python -m unittest discover -s tests -p "test_sandbox*.py"
+
+      - name: Verify untrusted execution stays disabled on this platform
+        run: python -m unittest discover -s tests -p "test_sandbox*.py"
 
       - name: Smoke test JSON inspect, report, and replay comparison
         run: |

@@ -133,6 +133,33 @@ faultweft run-test examples/regression_cycle/after_fix/test_regression.py --trus
 
 Оба примера используют синтетические данные: первый ожидаемо завершается с ошибкой, второй проходит. Нужен установленный pytest. Runner не является песочницей: доверенный код может читать локальные файлы и обращаться к сети. Не запускай неизвестные тесты.
 
+### Недоверенные тесты
+
+`faultweft.run_untrusted_test` рассчитан только на x86_64 Linux с rootless Podman, systemd cgroup v2, seccomp и Landlock ABI 3 или новее. AppArmor может работать как дополнительный слой, но не считается доступным в rootless Podman без проверки. Windows/macOS и неподдерживаемые ядра получают `sandbox_unavailable`. Linux attack CI прошёл для PR #17; новый CI загружает обратно именно экспортированный OCI archive и публикует archive вместе с unsigned build statement в Actions artifact. Публичный API пока заблокирован: `SANDBOX_PROVENANCE_TRUSTED_KEY_SHA256` не закреплён, и независимое security review ещё не выполнено. Любое несоответствие останавливает запуск до импорта теста; перехода к доверенному `run-test` нет. Процедура описана в [provenance песочницы](SANDBOX_PROVENANCE.md).
+
+```python
+from pathlib import Path
+from faultweft import SandboxImageProvenance, run_untrusted_test
+
+provenance = SandboxImageProvenance(
+    archive_path=Path("faultweft-sandbox.oci"),
+    statement_path=Path("build-statement.json"),
+    signature_path=Path("build-statement.sig"),
+    public_key_path=Path("faultweft-public.pem"),
+)
+
+result = run_untrusted_test(
+    "test_generated.py",
+    untrusted_root="tests/untrusted",
+    image_id="sha256:<точный-id-образа>",
+    approved=True,
+    timeout_seconds=30,
+    provenance=provenance,
+)
+```
+
+Сейчас даже корректный объект provenance не позволит выполнить тест: production fingerprint не закреплён и backend gate закрыт. После допуска verifier проверит подпись, fingerprint, canonical statement и digest; локальный image ID должен совпасть с подписанным statement. Backend копирует только выбранный тест и пакет FaultWeft в закрытый readonly staging; конфигурация pytest, `conftest.py`, остальные файлы и окружение хоста не передаются. Настройки контейнера ограничивают сеть, файловую систему, ресурсы и вывод; встроенный runner проверяет, что ключевые ограничения действуют. Файл должен быть standalone либо импортировать только FaultWeft и стандартную библиотеку. Атакующие проверки выполняются в Linux CI; локально Windows этот backend не поддерживается. Учитывай остаточный риск контейнерного/ядерного escape из [модели угроз](THREAT_MODEL_SANDBOX.md).
+
 ### Результат предшественника перед зависимым вызовом
 
 ```text
