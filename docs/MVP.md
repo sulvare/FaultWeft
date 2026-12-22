@@ -2,7 +2,7 @@
 
 Этот документ описывает поведение, которое уже реализовано в репозитории. Цели из `PROJECT_SPECIFICATION.md` и нового технического задания не считаются поддержанными, пока для них нет кода и проверок.
 
-P1–P9 и этапы 10, 11 и 13 находятся в `main`; релиз `v0.1.0` опубликован в GitHub Releases. Последний успешный main CI run `#50184265905` проверил Python 3.11/3.12, Windows и macOS. PR #17 содержит экспериментальный sandbox backend и provenance verifier, но ещё не влит. Его runs #223–#225 не запустили jobs из-за ограничения GitHub Actions billing; текущий provenance export/upload поэтому не подтверждён. Репозиторий пока private.
+P1–P9 и этапы 10, 11 и 13 находятся в `main`; релиз `v0.1.0` опубликован в GitHub Releases, репозиторий теперь public. Последний успешный main CI run `#50184265905` проверил Python 3.11/3.12, Windows и macOS. PR #17 содержит экспериментальный sandbox backend и provenance verifier, но ещё не влит. Его runs #223–#225 не запустили jobs до изменения видимости из-за блокировки GitHub Actions billing; новый запуск на public runner ожидается после последнего push.
 
 Текущий план находится в [DEVELOPMENT_ROADMAP.md](../DEVELOPMENT_ROADMAP.md), последние проверки — в [PROGRESS.md](../PROGRESS.md), описание устройства — в корневом [ARCHITECTURE.md](../ARCHITECTURE.md).
 

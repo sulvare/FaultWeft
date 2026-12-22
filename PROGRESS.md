@@ -4,10 +4,11 @@
 
 ## 2026-12-22 — синхронизация sandbox PR и выбор CI runner
 
-- PR #17 локально объединён с текущим `origin/main`; сохранены релизные документы, пользовательская документация и sandbox provenance. Публичный `main` пока не изменён.
+- PR #17 локально объединён с текущим `origin/main`; сохранены релизные документы, пользовательская документация и sandbox provenance. Репозиторий переведён в public, но `main` пока не изменён: текущая работа находится в PR #17.
 - Проверка объединённого кода на Windows/Python 3.11: `python -m pytest -o addopts='' -q` — **371 passed, 19 skipped, 122 subtests passed**; Ruff lint/format, `mypy --platform linux src` и `compileall` прошли. Linux sandbox attacks на Windows не запускались.
 - GitHub runs #223–#225 не запустили jobs из-за блокировки Actions billing в private-репозитории; текущие OCI export/reload/upload и artifact не подтверждены.
-- Self-hosted runner на компьютере владельца не подключается: suite запускает враждебные тесты, выполняет `sudo` и устанавливает системный OCI hook. После перехода repo в public стандартный GitHub-hosted Ubuntu runner бесплатен и даёт отдельную VM для каждой job.
+- Репозиторий стал public; стандартный GitHub-hosted Ubuntu runner бесплатен и даёт отдельную VM для каждой job. Self-hosted runner на компьютере владельца не подключается: suite запускает враждебные тесты, выполняет `sudo` и устанавливает системный OCI hook.
+- Защита `main` включена: PR обязателен, пять проверок CI обязательны, force-push и удаление запрещены, количество требуемых approvals — 0. Новый публичный CI run запускается следующим push в PR.
 - `SANDBOX_BACKEND_VERIFIED = False`, production key fingerprint не задан. После доступного CI остаются owner verification/signing и отдельное независимое security review.
 
 ## 2026-12-18 — Подготовка выпуска 0.1.0

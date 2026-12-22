@@ -4,7 +4,7 @@
 
 FaultWeft is a local-first toolkit for turning AI-agent execution traces into reproducible regression tests. It is licensed under the Apache License 2.0; see [`LICENSE`](LICENSE). Copyright 2026 FaultWeft contributors.
 
-> Status: v0.1.0 is available as a GitHub Release. The experimental sandbox backend is disabled and is not part of this release.
+> Status: v0.1.0 is publicly available as a GitHub Release. The experimental sandbox backend is disabled and is not part of this release.
 
 ## The problem
 
