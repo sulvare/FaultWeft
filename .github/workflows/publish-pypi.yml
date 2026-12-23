@@ -89,6 +89,9 @@ jobs:
           print("GitHub Release assets and SHA-256 verified.")
           PY
 
+      - name: Remove checksum manifest before upload
+        run: rm dist/SHA256SUMS
+
       - name: Publish distributions using PyPI Trusted Publishing
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
