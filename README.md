@@ -1,80 +1,135 @@
 # FaultWeft
 
-**Find. Reproduce. Prevent.**
+**Find the failure. Reproduce it. Keep it from coming back.**
 
-FaultWeft is a local-first toolkit for turning AI-agent execution traces into reproducible regression tests. It is licensed under the Apache License 2.0; see [`LICENSE`](LICENSE). Copyright 2026 FaultWeft contributors.
+FaultWeft is an open-source Python toolkit for debugging AI-agent tool workflows. It turns recorded agent execution traces into inspectable findings, replayable tool results, and reviewed regression-test templates—so a bug you have already fixed is less likely to return unnoticed.
 
-> Status: early development. APIs are experimental and not production-ready.
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache--2.0-green.svg)](LICENSE)
+[![Status: early development](https://img.shields.io/badge/status-early%20development-orange.svg)](PROGRESS.md)
 
-[![Support the author via DonationAlerts](docs/support-author.svg)](https://www.donationalerts.com/r/sulvare)
+> **In one sentence:** FaultWeft helps you turn an AI agent's failed or unexpected tool-call sequence into a repeatable test you can run while changing your agent.
 
-## The problem
+## Why FaultWeft?
 
-An agent can fail because it chose the wrong action, called a tool with invalid arguments, or performed steps in an unsafe order. A log may show what happened, but it does not automatically protect the project from the same failure happening again.
+AI agents are not ordinary functions. Their behavior often depends on a sequence of decisions and tool calls: which tool was selected, what arguments were passed, what came back, and what happened next.
 
-FaultWeft is being built around a small feedback loop:
+When that sequence breaks, a log can help you understand the incident—but it does not automatically stop the same regression from shipping again.
 
-1. Capture a run as structured events.
-2. Inspect and validate the event sequence.
-3. Turn a reviewed trace finding into a regression test.
-4. Re-run the test after changing the agent.
+FaultWeft gives you a practical feedback loop:
 
-## Design principles
+1. **Record** an agent run as structured events.
+2. **Inspect** the trace and identify structural problems in tool usage.
+3. **Replay** recorded tool results locally, without calling the real tool again.
+4. **Create a test preview** for a reviewed invariant.
+5. **Run the regression test** in your own trusted test environment.
 
-- **Local-first:** traces stay on the developer's machine by default.
-- **Inspectable:** event data and test results are plain, structured data.
-- **Deterministic where possible:** test observable actions and invariants, not only exact model-generated wording.
-- **Human-controlled:** generated tests and suggested fixes are reviewed by the developer.
-- **Narrow before broad:** start with trace structure and tool-call behavior; do not claim to detect every agent failure.
+The goal is simple: make agent behavior easier to inspect, reproduce, and protect with tests.
 
-## Current scope
+## What it does
 
-The first milestone is a small Python core for recording, representing, replaying, and validating agent traces. `TraceRecorder` collects events in memory; it does not write files or make network requests. Call `snapshot()` to inspect the current non-empty trace, or `finish()` to append a `run_finished` event and get the completed trace. Public serializers, CLI output, replay results, and explicit file writes redact known sensitive field names, scan string values with configurable best-effort patterns, and replace structural IDs. Matching replay calls still uses original in-memory arguments. The core writes schema `1.0` and reads that schema plus legacy numeric versions 1, 2, and 3. JSONL file reading and writing process one event per line; a loaded `Trace` still holds its events in memory. Its CLI validates and inspects traces, sanitizes a copy, previews or explicitly removes expired local trace files, reports explicit error/status labels recorded in traces, checks explicitly declared tool and argument constraints, compares replay behavior between two traces, previews pytest skeletons for supported structural invariants, and can run one explicitly approved trusted local test.
+| Capability | What it helps you do |
+| --- | --- |
+| Trace recording | Capture tool calls, results, and run lifecycle events as structured data. |
+| Trace inspection and validation | Check trace structure and inspect safe summaries. |
+| Deterministic analysis | Detect declared structural problems, such as unexpected tool sequences or missing arguments. |
+| Local replay | Feed recorded tool results to tests without invoking the original tool. |
+| Regression-test previews | Generate reviewable pytest templates for supported invariants. |
+| Trace comparison | Compare tool-call behavior between two runs and identify structural changes. |
+| Optional LangChain adapter | Capture supported structured tool calls from LangChain agent runs. |
 
-Analysis findings describe trace events, recorded status labels, and caller-configured structural rules. FaultWeft does not judge whether natural-language answers are factually true; that requires a verifiable reference, which the current analyzer does not accept.
+## Who it is for
+
+FaultWeft is useful if you:
+
+- build Python-based AI agents that call tools or APIs;
+- need to understand why an agent took an unexpected tool path;
+- want to reproduce a tool-workflow failure without repeatedly calling live services;
+- want regression tests for important tool sequences and argument constraints;
+- use LangChain and want to capture supported structured tool activity.
+
+It is not a general-purpose observability platform, a model-quality evaluator, or a replacement for your agent's test harness.
+
+## A quick look
+
+A typical workflow starts by recording a tool call and its result:
 
 ```python
-from faultweft import EventKind, TraceRecorder, write_trace_file
+from faultweft import EventKind, TraceRecorder
 
-recorder = TraceRecorder("demo-search")
+recorder = TraceRecorder("customer-search")
+
 recorder.record(
     EventKind.TOOL_CALL,
-    {"name": "search", "arguments": {"query": "synthetic example"}},
+    {"name": "search", "arguments": {"query": "example"}},
     correlation_id="search-1",
 )
-in_progress = recorder.snapshot()  # Current trace, still in progress.
 recorder.record(
     EventKind.TOOL_RESULT,
-    {"name": "search", "status": "ok", "text": "Synthetic result."},
+    {"name": "search", "status": "ok", "items": ["result"]},
     correlation_id="search-1",
 )
-completed = recorder.finish()  # Adds run_finished and returns the completed trace.
-write_trace_file(completed, "demo-search.json")  # Explicit, local, redacted persistence.
+
+trace = recorder.finish()
 ```
 
-## Quick Start
+You can then inspect or analyze the trace, replay its recorded tool responses in a test, compare it with another run, or preview a pytest regression test for a supported invariant.
 
-You need Python 3.11 or newer. Run the commands from the project root. The virtual environment keeps FaultWeft's installation separate from other Python projects. These commands use its Python directly, so you do not need to activate it.
+The examples in this repository use synthetic data. They do not require a model provider, API key, or live AI service.
 
-**Windows PowerShell:**
+## Quick start
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install .
-.\.venv\Scripts\python.exe examples\sdk_recording.py
-.\.venv\Scripts\python.exe examples\end_to_end_synthetic.py
-```
+**Requirements:** Python 3.11 or newer.
 
-**macOS or Linux:**
+Clone the repository and install the project locally:
 
 ```bash
-python3 -m venv .venv
+git clone https://github.com/sulvare/FaultWeft.git
+cd FaultWeft
+python -m venv .venv
+```
+
+Install it into the virtual environment:
+
+**macOS / Linux**
+```bash
 ./.venv/bin/python -m pip install .
-./.venv/bin/python examples/sdk_recording.py
 ./.venv/bin/python examples/end_to_end_synthetic.py
 ```
 
-The second example should include `Finding rule: declared-tool-sequence` and end with `Replay complete: 0 calls remaining`. The test name in the printed template may vary. Examples use synthetic data and do not save or execute the generated test. For development setup, see [Development](#development).
+**Windows PowerShell**
+```powershell
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\python.exe examples\end_to_end_synthetic.py
+```
+
+The synthetic end-to-end example demonstrates the trace-analysis and replay workflow locally. It should report a `declared-tool-sequence` finding and finish with `Replay complete: 0 calls remaining`.
+
+For a second recording example, run `examples/sdk_recording.py` with the same virtual-environment Python executable.
+
+## Important boundaries
+
+FaultWeft is deliberately narrow and transparent:
+
+- **Local-first:** the core recorder and replay flow do not send traces to a hosted service.
+- **Structural, not semantic:** analysis checks recorded events and caller-declared rules. It does not determine whether an LLM's natural-language answer is factually correct.
+- **Human-reviewed:** generated regression tests are previews; review and connect them to your own test harness.
+- **Not a sandbox:** the trusted-test runner does not make untrusted Python code safe. Only run tests you trust.
+- **Best-effort redaction:** sensitive-data detection can miss unknown, encoded, split, or obfuscated secrets. Use synthetic or sanitized traces and review output before sharing.
+
+See [Security and data handling](docs/SECURITY.md) for details.
+
+## Documentation
+
+- [User guide](docs/USER_GUIDE.md) — installation, first run, CLI, and release checks
+- [MVP scope](docs/MVP.md) — what is implemented and what is not
+- [Trace format](docs/TRACE_FORMAT.md) — event schema and compatibility
+- [Deterministic analysis](docs/ANALYSIS.md) — supported findings and rules
+- [Architecture](ARCHITECTURE.md) — internal design
+- [Changelog](CHANGELOG.md) — release history
+- [Progress log](PROGRESS.md) — completed work and verification notes
+
+---
 
 ## Regression test cycle
 
@@ -268,9 +323,9 @@ python -m faultweft analyze examples/missing_argument_trace.json --argument-type
 
 Exit codes are stable: `0` success, `2` invalid trace, `3` file or I/O error, `4` unsupported schema, and `64` invalid CLI arguments. Findings and comparison statuses do not turn a successfully completed command into an error exit.
 
-## Roadmap
+## Project status
 
-The current plan and task status are maintained in [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Completed work and the latest verification results are in [PROGRESS.md](PROGRESS.md). This README intentionally does not keep a second checklist.
+FaultWeft is in early development. Its APIs are experimental and may change; review the documented scope and limitations before adopting it in a production workflow. The current plan is in [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md), and completed work is recorded in [PROGRESS.md](PROGRESS.md).
 
 ## Security
 
